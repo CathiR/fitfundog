@@ -4,7 +4,7 @@ import Befundung from "./Befundung";
 
 // Praxis-Slug wird automatisch anhand der Domain erkannt
 const PRACTICE_SLUG = window.location.hostname.includes("animalbalance") ? "animalbalance" : "fitfundog";
-const APP_VERSION = "2026-11-29-101";
+const APP_VERSION = "2026-11-29-102";
 
 // Zeitlimit für Supabase-Anfragen beim Start (seit 081) — ohne hängt die App bei Server-Störungen endlos auf dem Ladebildschirm
 const LOAD_TIMEOUT_MS = 15000;
@@ -1223,6 +1223,90 @@ export default function App() {
   const generateVideoQR = async (url) => {
     // inline tiny QR via google charts API - works in print
     return `https://api.qrserver.com/v1/create-qr-code/?size=80x80&color=${DARK.slice(1)}&data=${encodeURIComponent(url)}`;
+  };
+
+  // Kopf und Fuss wie beim Uebungsplan-Druck, fuer den Befund-PDF (seit 102)
+  const befundPrintParts = (patient, dateLabel) => {
+    const isFFD = PRACTICE_SLUG==="fitfundog";
+    const qrFor = (url) => `https://api.qrserver.com/v1/create-qr-code/?size=176x176&data=${encodeURIComponent(url)}`;
+    const appUrl = practice.app_url || window.location.origin;
+    const appQrSrc = isFFD ? APP_QR : qrFor(appUrl);
+    const bookingQrSrc = isFFD ? BOOKING_QR : (practice.booking_url ? qrFor(practice.booking_url) : "");
+    const footerCredit = isFFD
+      ? `Made with Love by Claudia<br/><a href="https://fitfundog.vercel.app/" target="_blank" style="color:${MID};text-decoration:none">Fit Fun Dog</a>`
+      : `<a href="${appUrl}" target="_blank" style="color:${MID};text-decoration:none">${practice.practice_name||""}</a>`;
+    const css = `  .header{text-align:center;padding-bottom:12px;margin-bottom:16px;border-bottom:1px solid #e0e0e0}
+  .logo{height:52px;object-fit:contain;margin-bottom:6px;mix-blend-mode:multiply}
+  .brand-name{font-family:"DM Sans",sans-serif;font-size:22px;font-weight:700;letter-spacing:6px;color:#102828;margin-bottom:4px}
+  .brand-sub{font-size:10px;letter-spacing:3px;color:#555;text-transform:uppercase}
+  /* META ROW */
+  .meta-row{display:grid;grid-template-columns:1fr 1fr;align-items:start;margin-bottom:16px;gap:24px}
+  .contact-block{display:flex;flex-direction:column;gap:7px}
+  .contact-item{display:flex;align-items:center;gap:0;font-size:11px;color:#555}.contact-item svg{width:16px;flex-shrink:0;margin-right:7px}
+  .contact-icon{width:14px;text-align:center;color:${MID};font-size:12px}
+  .patient-block{text-align:right}
+  .patient-label{font-size:9px;letter-spacing:2px;text-transform:uppercase;color:#aaa;margin-bottom:6px}
+  .patient-name{font-family:"Playfair Display",serif;font-size:16px;font-weight:700;color:${DARK};margin-bottom:3px}
+  .patient-meta{font-size:11px;color:#666;line-height:1.7}
+  .patient-condition{font-size:11px;color:${MID};margin-top:3px;font-style:italic}
+  .plan-date{font-size:10px;color:#aaa;margin-top:6px;letter-spacing:1px}
+  .footer-divider{border:none;border-top:1px solid #e0e0e0;margin:14px 0 10px}
+  .footer-cols{display:flex;justify-content:center;align-items:center;gap:0;margin-bottom:0}
+  .footer-col{flex:0 0 auto}
+  .footer-col-label{font-size:9px;letter-spacing:2px;text-transform:uppercase;color:#aaa;margin-bottom:5px}
+  .qr-box{display:flex;flex-direction:column;align-items:center;gap:6px}
+  .qr-img{width:44px;height:44px}
+  .qr-label{font-size:9px;color:#888;text-align:center;line-height:1.4}
+  .footer-note{font-size:10px;color:#aaa;text-align:center;padding-top:18px;border-top:1px solid #f0f0f0;line-height:1.7}.print-footer{display:none;position:fixed;bottom:0;left:0;right:0;padding:6px 28px;background:white;border-top:1px solid #eee;font-size:8px;color:#aaa;font-family:sans-serif;display:flex;justify-content:space-between;align-items:center}
+  @media print{body{padding:20px 28px}@page{margin:0.8cm}.no-print{display:none}.print-footer{display:block!important}}`;
+    const header = `<!-- HEADER -->
+<div class="header">
+  <img class="logo" src="${practice.logo_dark_url||practice.logo_url||''}" alt="${practice.practice_name}" style="height:52px;object-fit:contain;margin-bottom:8px;display:block;margin-left:auto;margin-right:auto;"/>
+  <div class="brand-name">${PRACTICE_SLUG==="fitfundog"?"F|T&nbsp;&nbsp;FUN&nbsp;&nbsp;DOG":practice.practice_name}</div>
+  <div class="brand-sub">${PRACTICE_SLUG==="fitfundog"?"P&nbsp;H&nbsp;Y&nbsp;S&nbsp;I&nbsp;O&nbsp;T&nbsp;H&nbsp;E&nbsp;R&nbsp;A&nbsp;P&nbsp;I&nbsp;E&nbsp;&nbsp;&amp;&nbsp;&nbsp;O&nbsp;S&nbsp;T&nbsp;E&nbsp;O&nbsp;P&nbsp;A&nbsp;T&nbsp;H&nbsp;I&nbsp;E&nbsp;&nbsp;F&Uuml;&nbsp;R&nbsp;&nbsp;T&nbsp;I&nbsp;E&nbsp;R&nbsp;E":(practice.practice_subtitle||"")}</div>
+</div>
+
+<!-- META ROW: contact left, patient right -->
+<div class="meta-row">
+  <div class="contact-block">
+    <div class="contact-item"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="${MID}" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><a href="${practice.website_url}" target="_blank" style="color:#555;text-decoration:none">${practice.website_url?.replace(/^https?:\/\//,"")}</a></div>
+    <div class="contact-item"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="${MID}" stroke-width="2.5" stroke-linecap="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><a href="mailto:${practice.contact_email}" style="color:#555;text-decoration:none">${practice.contact_email}</a></div>
+    ${practice.contact_phone?`<div class="contact-item"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="${MID}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg><span style="color:#555">${practice.contact_phone}</span></div>`:""}
+  </div>
+  <div class="patient-block">
+    <div class="patient-label">P&nbsp;A&nbsp;T&nbsp;I&nbsp;E&nbsp;N&nbsp;T</div>
+    <div class="patient-name">${patient.avatar||""} ${patient.name}</div>
+    <div class="patient-meta">
+      ${[patient.breed, patientAgeLabel(patient, "de"), patient.owner].filter(Boolean).join(" · ")}
+    </div>
+    ${patient.condition ? `<div class="patient-condition">${patient.condition}</div>` : ""}
+    <div class="plan-date">B E F U N D &nbsp;·&nbsp; ${dateLabel}</div>
+  </div>
+</div>
+`;
+    const footer = `<!-- FOOTER -->
+<div class="footer-divider"></div>
+<div class="footer-cols">
+  <div class="footer-col" style="text-align:center;padding:0 40px">
+    <div class="footer-col-label">A P P</div>
+    <div class="qr-box">
+      <img class="qr-img" src="${appQrSrc}" alt="App QR"/>
+    </div>
+  </div>
+  <div class="footer-col" style="text-align:center;padding:0 40px;border-left:1px solid #f0f0f0;${bookingQrSrc?"border-right:1px solid #f0f0f0":""}">
+    <div style="font-size:10px;color:#aaa;line-height:1.6">${footerCredit}</div>
+  </div>
+  ${bookingQrSrc?`<div class="footer-col" style="text-align:center;padding:0 40px">
+    <div class="footer-col-label">${"T E R M I N &nbsp; B U C H E N"}</div>
+    <div class="qr-box">
+      <img class="qr-img" src="${bookingQrSrc}" alt="Termin QR"/>
+    </div>
+  </div>`:""}
+</div>
+
+<div class="print-footer"><span>${PRACTICE_SLUG==="fitfundog"?"Fit Fun Dog · Tierphysiotherapie &amp; Osteopathie · www.fit-fun-dog.de":practice.practice_name+" · "+(practice.practice_subtitle||"")+" · "+(practice.website_url||"").replace(/^https?:\/\//,"")}</span><span>${PRACTICE_SLUG==="fitfundog"?"info@fit-fun-dog.de · 0159 / 04976681":(practice.contact_email||"")+(practice.contact_phone?" · "+practice.contact_phone:"")}</span></div>
+`;
+    return { css, header, footer };
   };
 
   const printExercisePlan = async (patient) => {
@@ -2858,6 +2942,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
             colors={{BRAND,DARK,MID,LIGHT,BORDER,MUTED}}
             Icon={Icon}
             showToast={showToast}
+            printParts={befundPrintParts}
             onClose={()=>setBefundPatient(null)}
             onReportModeChange={(mode)=>{setPatients(prev=>prev.map(x=>x.id===befundPatient.id?{...x,report_mode:mode}:x));setBefundPatient(bp=>({...bp,report_mode:mode}));}}
           />
