@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { supabase } from "./supabase";
+import { openPrintView } from "./printView";
 
 // ── Befundung (seit 101) ──
 // Nur fuer den Praxis-Admin. Besitzer sehen davon (noch) nichts: die Tabellen
@@ -256,12 +257,7 @@ ${simple ? "" : `<div class="scale-note">Schweregrad: + leicht, ++ mittel, +++ s
 ${verlauf}${texts}
 ${parts.footer}
 </body></html>`;
-    const w = window.open("about:blank", "_blank");
-    if (!w) { setMsg("Das PDF-Fenster wurde blockiert. Bitte Pop-ups für die App erlauben."); return; }
-    w.document.open(); w.document.write(html); w.document.close();
-    let printed = false;
-    const doPrint = () => { if (printed) return; printed = true; try { w.focus(); w.print(); } catch { /* Fenster geschlossen */ } };
-    w.onload = doPrint; setTimeout(doPrint, 1500);
+    openPrintView(html);
     setMsg("");
   };
 

@@ -1,10 +1,11 @@
 import { useState, useEffect, useRef, useCallback, startTransition } from "react";
 import { supabase } from "./supabase";
 import Befundung from "./Befundung";
+import { openPrintView, closePrintView } from "./printView";
 
 // Praxis-Slug wird automatisch anhand der Domain erkannt
 const PRACTICE_SLUG = window.location.hostname.includes("animalbalance") ? "animalbalance" : "fitfundog";
-const APP_VERSION = "2026-11-29-102";
+const APP_VERSION = "2026-11-29-103";
 
 // Zeitlimit für Supabase-Anfragen beim Start (seit 081) — ohne hängt die App bei Server-Störungen endlos auf dem Ladebildschirm
 const LOAD_TIMEOUT_MS = 15000;
@@ -1068,7 +1069,7 @@ export default function App() {
         sessionStorage.removeItem("_recovery"); setIsRecoveryMode(false);
         sessionStorage.removeItem("_adminLanded");
         setSession(null);
-        setPatients([]);setBefundPatient(null);setExercises([]);setDoneLogs([]);setHistoryLogs([]);setFeedbacks([]);setTemplates([]);setEduSheets([]);setPatientEdu([]);
+        closePrintView();setPatients([]);setBefundPatient(null);setExercises([]);setDoneLogs([]);setHistoryLogs([]);setFeedbacks([]);setTemplates([]);setEduSheets([]);setPatientEdu([]);
         setOwnerPatient(null);setSelectedPatient(null);
         setIsAdmin(false);
         setMustChangePassword(false); // sonst erbt der nächste Login auf diesem Gerät die Pflicht (seit 086)
@@ -1487,18 +1488,8 @@ ${patExercises.map((ex) => `
 <div class="print-footer"><span>${PRACTICE_SLUG==="fitfundog"?"Fit Fun Dog · Tierphysiotherapie &amp; Osteopathie · www.fit-fun-dog.de":practice.practice_name+" · "+(practice.practice_subtitle||"")+" · "+(practice.website_url||"").replace(/^https?:\/\//,"")}</span><span>${PRACTICE_SLUG==="fitfundog"?"info@fit-fun-dog.de · 0159 / 04976681":(practice.contact_email||"")+(practice.contact_phone?" · "+practice.contact_phone:"")}</span></div>
 </body></html>`;
 
-    // Open new window and write HTML directly - avoids blob: URL in print header
-    const printWindow = window.open("about:blank", "_blank");
-    if (printWindow) {
-      printWindow.document.open();
-      printWindow.document.write(html);
-      printWindow.document.close();
-      let printed = false; // nur einmal drucken (seit 087) – onload und Fallback loesten den Dialog sonst doppelt aus
-      const doPrint = () => { if (printed) return; printed = true; try { printWindow.focus(); printWindow.print(); } catch { /* Fenster geschlossen */ } };
-      printWindow.onload = doPrint;
-      // Fallback if onload doesn't fire
-      setTimeout(doPrint, 1200);
-    }
+    // Druckansicht in der App statt neuem Fenster (seit 103) – funktioniert auch in der iPhone-App vom Home-Bildschirm
+    openPrintView(html);
   };
 
 
@@ -1537,8 +1528,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
 <div class="footer-divider"></div>
 <div class="footer-note">${PRACTICE_SLUG==="fitfundog"?"Fit Fun Dog · Tierphysiotherapie &amp; Osteopathie · www.fit-fun-dog.de · info@fit-fun-dog.de · 0159 / 04976681":practice.practice_name+" · "+(practice.practice_subtitle||"")+" · "+(practice.website_url||"").replace(/^https?:\/\//,"")+" · "+(practice.contact_email||"")+(practice.contact_phone?" · "+practice.contact_phone:"")}</div>
 </body></html>`;
-    const printWindow = window.open("about:blank","_blank");
-    if(printWindow){printWindow.document.open();printWindow.document.write(html);printWindow.document.close();let printed=false;const doPrint=()=>{if(printed)return;printed=true;try{printWindow.focus();printWindow.print();}catch{/* Fenster geschlossen */}};printWindow.onload=doPrint;setTimeout(doPrint,1200);}
+    openPrintView(html); // seit 103: Druckansicht in der App
   };
 
   const handleLogout=async()=>{
