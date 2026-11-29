@@ -67,6 +67,7 @@ const regionOf = (id) => REGIONS.find((r) => r.id === id) || REGIONS[0];
 const gradeOf = (v) => GRADE[Math.min(3, Math.max(1, v || 1)) - 1];
 const layerLabel = (id) => (LAYERS.find((l) => l.id === id) || LAYERS[0]).label;
 const groupOf = (f) => (WS.includes(f.structure) ? "Wirbelsäule" : layerLabel(f.layer));
+const LIGHT_INPUT = { background: "white", color: "#102828", WebkitTextFillColor: "#102828", colorScheme: "light" };
 const mirror = (x, side) => (side === "rechts" ? 100 - x : x);
 const fmtDate = (d) => (d ? new Date(d + "T00:00:00").toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }) : "");
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -112,7 +113,7 @@ const TREND_STYLE = (DARK) => ({
   "ohne Befund": { bg: DARK, fg: "#FFFFFF" }, "besser": { bg: DARK, fg: "#FFFFFF" }, "schlechter": { bg: "#A8401A", fg: "#FFFFFF" },
 });
 
-const Befundung = ({ patient, practice, colors, Icon, onClose, onReportModeChange, showToast }) => {
+const Befundung = ({ patient, practice, colors, Icon, onClose, onReportModeChange, showToast, printParts }) => {
   const { DARK, LIGHT, BORDER, MUTED, BRAND } = colors;
   const font = "'DM Sans',sans-serif";
   const [assessments, setAssessments] = useState(null);
@@ -157,6 +158,12 @@ const Befundung = ({ patient, practice, colors, Icon, onClose, onReportModeChang
 
   const save = async () => {
     if (!draft || saving) return;
+    const miss = missingFields(draft);
+    if (miss.length) {
+      setTab("notizen");
+      showToast("error", "Speichern erst möglich, wenn alle Pflichtfelder ausgefüllt sind: " + miss.join(", ") + ".");
+      return;
+    }
     setSaving(true);
     const row = {
       practice_id: practice.id, patient_id: patient.id, assessed_on: draft.assessed_on || today(),
@@ -230,22 +237,24 @@ const Befundung = ({ patient, practice, colors, Icon, onClose, onReportModeChang
     const sessions = sessionsFor(draft);
     const verlauf = sessions.length > 1 ? `<div class="section-label">Verlauf</div><table class="tbl"><tr><th>Stelle</th>${sessions.map((s) => `<th class="c">${esc(s.label)}</th>`).join("")}<th class="c">Tendenz</th></tr>${buildVerlauf(sessions).map((r) => `<tr><td><b>${esc(nm(r.structure))}</b><div class="sub">${esc(r.side)}</div></td>${r.ranks.map((v) => { if (!v) return `<td class="c">–</td>`; const g = gradeOf(v); return `<td class="c"><span class="grade" style="background:${g.bg};color:${g.fg}">${simple ? g.word : g.label}</span></td>`; }).join("")}<td class="c">${esc(r.trend)}</td></tr>`).join("")}</table>` : "";
     const texts = FIELDS.map((f) => `<div class="txt"><div class="section-label">${f.label}</div><div class="txt-body">${esc(draft[f.key])}</div></div>`).join("");
-    const logo = practice.logo_url ? `<img class="logo" src="${esc(practice.logo_url)}"/>` : "";
+    const parts = printParts ? printParts(patient, fmtDate(draft.assessed_on)) : { css: "", header: "", footer: "" };
     const html = `<!DOCTYPE html><html lang="de"><head><meta charset="UTF-8"/><title>Befund ${esc(patient.name)} ${fmtDate(draft.assessed_on)}</title>
 <link href="${origin}/fonts/fonts.css" rel="stylesheet"/>
-<style>*{box-sizing:border-box;margin:0;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}body{font-family:"DM Sans",sans-serif;color:#102828;background:white;padding:24px 40px;font-size:12px}
-.header{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;padding-bottom:12px;margin-bottom:16px;border-bottom:1px solid #e0e0e0}.logo{height:48px;object-fit:contain;mix-blend-mode:multiply}
-.title{font-family:"Playfair Display",serif;font-size:22px;font-weight:700;color:${DARK}}.meta{font-size:11px;color:#666;text-align:right;line-height:1.6}
-.figs{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px}.fig-box{position:relative;width:100%;aspect-ratio:${IMG_RATIO}}.fig-box img{width:100%;height:100%;object-fit:contain;display:block}
+<style>*{box-sizing:border-box;margin:0;padding:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}body{font-family:"DM Sans",sans-serif;color:#102828;background:white;padding:24px 40px 48px;font-size:12px}
+${parts.css}
+.doc-title{font-family:"Playfair Display",serif;font-size:20px;font-weight:700;color:${DARK};margin:4px 0 12px}
+.figs{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:8px;page-break-inside:avoid}.fig-box{position:relative;width:100%;aspect-ratio:${IMG_RATIO}}.fig-box img{width:100%;height:100%;object-fit:contain;display:block}
 .pin{position:absolute;width:18px;height:18px;border-radius:50%;border:1.5px solid white;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:700}.fig-label{text-align:center;font-size:10px;color:#666;margin-top:2px}
-.section-label{font-size:9px;letter-spacing:2px;text-transform:uppercase;color:#888;margin:14px 0 6px;font-weight:700}.tbl{width:100%;border-collapse:collapse}.tbl th{text-align:left;font-size:9px;color:#888;font-weight:700;padding:4px 6px;border-bottom:1px solid #ddd}.tbl td{padding:6px;border-bottom:1px solid #eee;vertical-align:top}.c{text-align:center}
+.section-label{font-size:9px;letter-spacing:2px;text-transform:uppercase;color:#888;margin:14px 0 6px;font-weight:700}.tbl{width:100%;border-collapse:collapse}.tbl th{text-align:left;font-size:9px;color:#888;font-weight:700;padding:4px 6px;border-bottom:1px solid #ddd}.tbl td{padding:6px;border-bottom:1px solid #eee;vertical-align:top}.tbl tr{page-break-inside:avoid}.c{text-align:center}
 .sub{font-size:10px;color:#777;margin-top:1px}.grade{display:inline-block;padding:2px 8px;border-radius:20px;font-size:10px;font-weight:700}.txt{page-break-inside:avoid}.txt-body{font-size:12px;line-height:1.55;white-space:pre-line}
-.footer{margin-top:22px;padding-top:10px;border-top:1px solid #e0e0e0;font-size:9px;color:#aaa;text-align:center}@media print{body{padding:16px 24px}@page{margin:0.8cm}}</style></head><body>
-<div class="header"><div>${logo}<div class="title">Befund für ${esc(patient.name)}</div></div><div class="meta">${esc(practice.practice_name || "")}<br/>Durchgeführt am ${fmtDate(draft.assessed_on)}${patient.owner ? `<br/>${esc(patient.owner)}` : ""}${patient.breed ? ` · ${esc(patient.breed)}` : ""}</div></div>
+.scale-note{font-size:9px;color:#aaa;margin-top:6px}</style></head><body>
+${parts.header}
+<div class="doc-title">Befund für ${esc(patient.name)}</div>
 <div class="figs">${fig("links", "Linke Seite")}${fig("rechts", "Rechte Seite")}</div>
 <div class="section-label">Befunde</div><table class="tbl"><tr><th>#</th><th>Seite</th><th>${simple ? "Stelle" : "Struktur"}</th><th>Befund</th><th>${simple ? "Stärke" : "Grad"}</th></tr>${rows}</table>
+${simple ? "" : `<div class="scale-note">Schweregrad: + leicht, ++ mittel, +++ stark</div>`}
 ${verlauf}${texts}
-<div class="footer">${esc(practice.practice_name || "")}${simple ? "" : " · Schweregrad: + leicht, ++ mittel, +++ stark"}</div>
+${parts.footer}
 </body></html>`;
     const w = window.open("about:blank", "_blank");
     if (!w) { setMsg("Das PDF-Fenster wurde blockiert. Bitte Pop-ups für die App erlauben."); return; }
@@ -379,7 +388,7 @@ ${verlauf}${texts}
           <div style={{ fontFamily: "'Playfair Display',serif", fontSize: 17, fontWeight: 700, color: DARK }}>{patient.name}</div>
           <label style={{ fontFamily: font, fontSize: 12, color: MUTED, display: "flex", alignItems: "center", gap: 6 }}>
             Befund vom
-            <input type="date" value={draft.assessed_on} onChange={(e) => update({ assessed_on: e.target.value || today() })} style={{ fontFamily: font, fontSize: 12, color: DARK, border: `1px solid ${BORDER}`, borderRadius: 6, padding: "2px 4px" }} />
+            <input type="date" value={draft.assessed_on} onChange={(e) => update({ assessed_on: e.target.value || today() })} style={{ ...LIGHT_INPUT, fontFamily: font, fontSize: 12, color: DARK, border: `1px solid ${BORDER}`, borderRadius: 6, padding: "2px 4px" }} />
           </label>
         </div>
         <button className="btn" onClick={save} disabled={saving} style={{ background: dirty ? DARK : LIGHT, color: dirty ? "white" : DARK, borderRadius: 10, padding: "9px 14px", fontFamily: font, fontSize: 13, fontWeight: 700 }}>{saving ? "Speichert..." : dirty ? "Speichern" : "Gespeichert"}</button>
@@ -424,14 +433,14 @@ ${verlauf}${texts}
             return (
               <label key={f.key} style={{ display: "flex", flexDirection: "column", gap: 6, fontFamily: font, fontSize: 14, fontWeight: 700, color: "#102828" }}>
                 <span style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span>{f.label}</span><span style={{ fontSize: 11, color: missing ? "#A8401A" : MUTED }}>Pflichtfeld</span></span>
-                <textarea rows={3} value={draft[f.key]} placeholder={f.ph} onChange={(e) => update({ [f.key]: e.target.value })} style={{ fontFamily: font, fontSize: 15, fontWeight: 400, color: "#102828", border: `1.5px solid ${missing ? "#A8401A" : BORDER}`, borderRadius: 12, padding: "10px 12px", resize: "vertical", background: "white" }} />
+                <textarea rows={3} value={draft[f.key]} placeholder={f.ph} onChange={(e) => update({ [f.key]: e.target.value })} style={{ ...LIGHT_INPUT, fontFamily: font, fontSize: 15, fontWeight: 400, color: "#102828", border: `1.5px solid ${missing ? "#A8401A" : BORDER}`, borderRadius: 12, padding: "10px 12px", resize: "vertical", background: "white" }} />
                 {missing && <span style={{ fontSize: 12, fontWeight: 500, color: "#A8401A" }}>Pflichtfeld, bitte ausfüllen</span>}
               </label>
             );
           })}
           <label style={{ display: "flex", flexDirection: "column", gap: 6, fontFamily: font, fontSize: 14, fontWeight: 700, color: "#102828", background: LIGHT, borderRadius: 14, padding: 12 }}>
             <span style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}><span>Interne Notizen</span><span style={{ fontSize: 11, color: DARK }}>Nicht im Bericht</span></span>
-            <textarea rows={3} value={draft.internal_notes} placeholder="Nur für dich, z. B. Verhalten, Abrechnung, Rücksprache Tierarzt" onChange={(e) => update({ internal_notes: e.target.value })} style={{ fontFamily: font, fontSize: 15, fontWeight: 400, color: "#102828", border: `1.5px solid ${BORDER}`, borderRadius: 12, padding: "10px 12px", resize: "vertical", background: "white" }} />
+            <textarea rows={3} value={draft.internal_notes} placeholder="Nur für dich, z. B. Verhalten, Abrechnung, Rücksprache Tierarzt" onChange={(e) => update({ internal_notes: e.target.value })} style={{ ...LIGHT_INPUT, fontFamily: font, fontSize: 15, fontWeight: 400, color: "#102828", border: `1.5px solid ${BORDER}`, borderRadius: 12, padding: "10px 12px", resize: "vertical", background: "white" }} />
           </label>
         </>)}
 
@@ -501,7 +510,7 @@ ${verlauf}${texts}
             </div>
             <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               {label("Notiz (optional)")}
-              <textarea rows={2} value={form.note} placeholder="z. B. fester als die Gegenseite" onChange={(e) => setForm({ ...form, note: e.target.value })} style={{ fontFamily: font, fontSize: 15, color: "#102828", border: `1px solid ${BORDER}`, borderRadius: 12, padding: "10px 12px", resize: "vertical" }} />
+              <textarea rows={2} value={form.note} placeholder="z. B. fester als die Gegenseite" onChange={(e) => setForm({ ...form, note: e.target.value })} style={{ ...LIGHT_INPUT, fontFamily: font, fontSize: 15, color: "#102828", border: `1px solid ${BORDER}`, borderRadius: 12, padding: "10px 12px", resize: "vertical" }} />
             </label>
             <div style={{ display: "flex", gap: 8 }}>
               <button className="btn" onClick={() => setSheetRegion(null)} style={{ flex: 1, minHeight: 48, borderRadius: 12, border: `1.5px solid ${DARK}`, color: DARK, fontFamily: font, fontSize: 15, fontWeight: 700 }}>Abbrechen</button>

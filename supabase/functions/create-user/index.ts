@@ -58,6 +58,14 @@ Deno.serve(async (req) => {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
+    // Konto sofort der anlegenden Praxis zuordnen (seit 102): so entstehen keine
+    // verwaisten Accounts, die sonst praxisuebergreifend sichtbar sein muessten
+    if (data.user?.id) {
+      const { error: invErr } = await admin
+        .from("user_invitations")
+        .upsert({ user_id: data.user.id, practice_id: practice.id }, { onConflict: "user_id,practice_id", ignoreDuplicates: true });
+      if (invErr) console.error("user_invitations:", invErr.message);
+    }
     return new Response(JSON.stringify({ user_id: data.user?.id || null, error: null }), {
       status: 200,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
