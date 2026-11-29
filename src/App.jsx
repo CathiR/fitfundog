@@ -3,7 +3,7 @@ import { supabase } from "./supabase";
 
 // Praxis-Slug wird automatisch anhand der Domain erkannt
 const PRACTICE_SLUG = window.location.hostname.includes("animalbalance") ? "animalbalance" : "fitfundog";
-const APP_VERSION = "2026-11-24-100";
+const APP_VERSION = "2026-11-29-101";
 
 // Zeitlimit für Supabase-Anfragen beim Start (seit 081) — ohne hängt die App bei Server-Störungen endlos auf dem Ladebildschirm
 const LOAD_TIMEOUT_MS = 15000;
@@ -48,7 +48,7 @@ const applyColors=(brand)=>{
 const ICON_BASE = "https://tkgwdmntglzfeulpgfpw.supabase.co/storage/v1/object/public/app-icons/";
 const CATEGORIES = ["Regeneration", "Balance", "Kräftigung", "Koordination", "Mobilisation"];
 const TARGET_REGIONS = ["Ganzer Körper", "Hinterhand", "Vorderhand", "Rumpf", "Vorderpfoten", "Rücken"];
-const EMPTY_PATIENT = { name: "", breed: "", age: "", birth_date: "", owner: "", condition: "", avatar: "🐕", ownerEmail: "", ownerPassword: "", owner_lang: "de" };
+const EMPTY_PATIENT = { name: "", breed: "", age: "", birth_date: "", owner: "", condition: "", avatar: "🐕", ownerEmail: "", ownerPassword: "", owner_lang: "de", survey_type: "mobility" };
 const EMPTY_SHEET = { title:"", title_en:"", title_es:"", key_points:["","",""], content:"", content_en:"", content_es:"", image_url:"", image_focus:null, is_global:false, reviewed_at:null };
 const EMPTY_TEMPLATE = { title: "", categories: [], target_regions: [], difficulty: "Leicht", description: "", instructions: [""], image_url: "", video_url: "" };
 const getDifficultyColor=()=>({"Leicht":BRAND,"Mittel":MID,"Schwer":"#C0392B"});
@@ -1758,6 +1758,11 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
     if(data&&newPatient.owner_lang&&newPatient.owner_lang!=="de"){
       const{error:langErr}=await supabase.from("patients").update({owner_lang:newPatient.owner_lang}).eq("id",data);
       if(langErr)showToast("error","Sprache konnte nicht gespeichert werden: "+langErr.message);
+    }
+    // Mobilitaets-Check standardmaessig an (seit 101); RPC kennt survey_type nicht
+    if(data&&newPatient.survey_type){
+      const{error:svErr}=await supabase.from("patients").update({survey_type:newPatient.survey_type}).eq("id",data);
+      if(svErr)showToast("error","Mobilitäts-Check konnte nicht aktiviert werden: "+svErr.message);
     }
     await loadAll(adminUserId);
     showToast("success","Patient angelegt");
@@ -3644,6 +3649,15 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
               <div><SL text="Diagnose"/><textarea value={newPatient.condition||""} onChange={e=>setNewPatient(p=>({...p,condition:e.target.value}))} rows={3} placeholder="z.B. Hüftdysplasie" style={{...inp,resize:"vertical"}}/></div>
               <OwnerLangField value={newPatient.owner_lang} onChange={l=>setNewPatient(p=>({...p,owner_lang:l}))}/>
               <div><SL text="Emoji"/><input value={newPatient.avatar||""} onChange={e=>setNewPatient(p=>({...p,avatar:e.target.value}))} placeholder="🐕" style={{...inp,width:60,textAlign:"center"}}/></div>
+              <div onClick={()=>setNewPatient(p=>({...p,survey_type:p.survey_type?null:"mobility"}))} style={{display:"inline-flex",alignItems:"flex-start",gap:8,cursor:"pointer"}}>
+                <div style={{width:16,height:16,borderRadius:4,border:`1.5px solid ${newPatient.survey_type?BRAND:BORDER}`,background:newPatient.survey_type?BRAND:"white",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,marginTop:1}}>
+                  {newPatient.survey_type&&<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#102828" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>}
+                </div>
+                <div>
+                  <div style={{fontFamily:"'DM Sans',sans-serif",fontSize:13,fontWeight:600,color:"#102828"}}>Mobilitäts-Check aktivieren</div>
+                  <div style={{fontFamily:"'DM Sans',sans-serif",fontSize:11,color:MUTED}}>Besitzer wird alle 4 Wochen um 13 kurze Fragen gebeten (Score 0–52)</div>
+                </div>
+              </div>
               <div style={{background:LIGHT,borderRadius:12,padding:"14px"}}>
                 <div style={{fontFamily:"'Playfair Display',serif",fontSize:14,fontWeight:700,color:DARK,marginBottom:12}}>Login-Konto</div>
                 <div style={{display:"flex",gap:6,marginBottom:12}}>
