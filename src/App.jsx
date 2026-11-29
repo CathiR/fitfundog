@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef, useCallback, startTransition } from "react";
 import { supabase } from "./supabase";
+import Befundung from "./Befundung";
 
 // Praxis-Slug wird automatisch anhand der Domain erkannt
 const PRACTICE_SLUG = window.location.hostname.includes("animalbalance") ? "animalbalance" : "fitfundog";
-const APP_VERSION = "2026-11-24-100";
+const APP_VERSION = "2026-11-29-101";
 
 // Zeitlimit für Supabase-Anfragen beim Start (seit 081) — ohne hängt die App bei Server-Störungen endlos auf dem Ladebildschirm
 const LOAD_TIMEOUT_MS = 15000;
@@ -55,7 +56,7 @@ const getDifficultyColor=()=>({"Leicht":BRAND,"Mittel":MID,"Schwer":"#C0392B"});
 let difficultyColor=getDifficultyColor();
 
 // ── PatientCard OUTSIDE App to allow useState and avoid IIFE ──
-const PatientCard = ({ p, userEmail, info, patExs, onPrint, onMail, onEdit, onDelete, onHistory }) => {
+const PatientCard = ({ p, userEmail, info, patExs, onPrint, onMail, onEdit, onDelete, onHistory, onBefund }) => {
   const [open, setOpen] = useState(false);
   return (
     <div className="card" style={{padding:"13px 14px 12px"}}>
@@ -67,6 +68,7 @@ const PatientCard = ({ p, userEmail, info, patExs, onPrint, onMail, onEdit, onDe
         </div>
         <div style={{display:"flex",gap:4,flexShrink:0}}>
           {info.count>0&&<button className="iBtn" title="Verlauf anzeigen" onClick={onHistory} style={{background:LIGHT}}><Icon name="chart" size={13} color={DARK}/></button>}
+          <button className="iBtn" title="Befundung" aria-label="Befundung" onClick={onBefund} style={{background:"#F6E6E2"}}><Icon name="paw" size={13} color="#A8401A"/></button>
           <button className="iBtn" title="Übungsplan drucken" onClick={onPrint} style={{background:"#E8F5E9"}}><Icon name="print" size={13} color="#2E7D32"/></button>
           {userEmail&&<button className="iBtn" title="Plan-Info per Mail senden" onClick={onMail} style={{background:"#E3F2FD"}}><Icon name="mail" size={13} color="#1565C0"/></button>}
           <button className="iBtn" onClick={onEdit} style={{background:BRAND+"20"}}><Icon name="edit" size={13} color={MID}/></button>
@@ -882,6 +884,7 @@ export default function App() {
 
   const [view,setView]=useState("owner");
   const [practiceTab,setPracticeTab]=useState("patients");
+  const [befundPatient,setBefundPatient]=useState(null); // Befundung (seit 101), nur Admin
   const [infoTab,setInfoTab]=useState("tips");
   const [verlaufSelectedWeek,setVerlaufSelectedWeek]=useState(null);
   const [patients,setPatients]=useState([]);
@@ -1065,7 +1068,7 @@ export default function App() {
         sessionStorage.removeItem("_recovery"); setIsRecoveryMode(false);
         sessionStorage.removeItem("_adminLanded");
         setSession(null);
-        setPatients([]);setExercises([]);setDoneLogs([]);setHistoryLogs([]);setFeedbacks([]);setTemplates([]);setEduSheets([]);setPatientEdu([]);
+        setPatients([]);setBefundPatient(null);setExercises([]);setDoneLogs([]);setHistoryLogs([]);setFeedbacks([]);setTemplates([]);setEduSheets([]);setPatientEdu([]);
         setOwnerPatient(null);setSelectedPatient(null);
         setIsAdmin(false);
         setMustChangePassword(false); // sonst erbt der nächste Login auf diesem Gerät die Pflicht (seit 086)
@@ -2847,7 +2850,21 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
       )}
 
       {/* THERAPIST VIEW */}
-      {view==="therapist"&&isAdmin&&(
+      {view==="therapist"&&isAdmin&&befundPatient&&(
+        <div style={{maxWidth:480,margin:"0 auto"}}>
+          <Befundung
+            patient={befundPatient}
+            practice={practice}
+            colors={{BRAND,DARK,MID,LIGHT,BORDER,MUTED}}
+            Icon={Icon}
+            showToast={showToast}
+            onClose={()=>setBefundPatient(null)}
+            onReportModeChange={(mode)=>{setPatients(prev=>prev.map(x=>x.id===befundPatient.id?{...x,report_mode:mode}:x));setBefundPatient(bp=>({...bp,report_mode:mode}));}}
+          />
+        </div>
+      )}
+
+      {view==="therapist"&&isAdmin&&!befundPatient&&(
         <div style={{maxWidth:480,margin:"0 auto",padding:"0 0 80px"}}>
           <div style={{display:"flex",gap:0,background:"white",borderBottom:`2px solid ${LIGHT}`,padding:"0 14px"}}>
             {[["patients","user","Patienten"],["exercises","tip","Übungen"],["plans","star","Pläne"],["assign","assign","Zuweisen"],["education","info","Wissen"]].map(([tab,ic,lb])=>(
@@ -2890,6 +2907,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                       onEdit={()=>{setEditPatientData({...p});setEditAccountMode(p.user_id?"existing":"none");setResetEmailSent(false);setSheet("editPatient");}}
                       onDelete={()=>{setSheetData(p);setSheet("confirmDeletePt");}}
                       onHistory={()=>openHistory(p)}
+                      onBefund={()=>{setBefundPatient(p);window.scrollTo(0,0);}}
                     />
                   );
                 })}
