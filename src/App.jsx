@@ -5,7 +5,7 @@ import { openPrintView, closePrintView } from "./printView";
 
 // Praxis-Slug wird automatisch anhand der Domain erkannt
 const PRACTICE_SLUG = window.location.hostname.includes("animalbalance") ? "animalbalance" : "fitfundog";
-const APP_VERSION = "2026-11-30-106";
+const APP_VERSION = "2026-12-10-107";
 
 // Zeitlimit für Supabase-Anfragen beim Start (seit 081) — ohne hängt die App bei Server-Störungen endlos auf dem Ladebildschirm
 const LOAD_TIMEOUT_MS = 15000;
@@ -463,7 +463,7 @@ const ImageFocusPicker = ({ url, value, onChange }) => {
 const ALERT_DAYS = 14, ALERT_PAIN = 4;
 const AlertsCard = ({ pain, idle, onOpen }) => {
   const total = pain.length + idle.length;
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false); // standardmaessig eingeklappt (seit 107)
   const row = (key, p, text, strong) => (
     <button key={key} className="btn" onClick={()=>onOpen(p)} style={{display:"flex",alignItems:"center",gap:10,width:"100%",textAlign:"left",padding:"9px 0",borderTop:`1px solid ${LIGHT}`,minHeight:44}}>
       <div style={{width:8,height:8,borderRadius:"50%",background:strong?"#C0392B":"#E0A030",flexShrink:0}}/>
@@ -999,6 +999,8 @@ export default function App() {
   const [resetEmailSent,setResetEmailSent]=useState(false);
   const [patientSearch,setPatientSearch]=useState("");
   const [filterHasExercises,setFilterHasExercises]=useState(false);
+  const [filterHasBefund,setFilterHasBefund]=useState(false); // seit 107
+  const [befundPatientIds,setBefundPatientIds]=useState(()=>new Set()); // Tiere mit mind. einer Befundung (seit 107)
   const [templateSearch,setTemplateSearch]=useState("");
   const templateListScrollRef=useRef(0);
   const [ownerSearch,setOwnerSearch]=useState("");
@@ -1155,6 +1157,7 @@ export default function App() {
         difficultyColor=getDifficultyColor();
         const adminNow=!!(ps.admin_user_id&&uid===ps.admin_user_id);
         setIsAdmin(adminNow);
+        if(adminNow)loadBefundPatientIds(ps.id);
         if(!adminNow)setView(v=>(v==="therapist"||v==="admin")?"owner":v); // Besitzer landen immer auf Home (Fix 065)
         if(adminNow&&!sessionStorage.getItem("_adminLanded")){setView("therapist");setPracticeTab("assign");sessionStorage.setItem("_adminLanded","1");}
         initialLoadDone.current=true;
@@ -1993,6 +1996,14 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
     return (Date.now()-new Date(last.created_at).getTime())>=28*24*3600*1000;
   };
 
+  // ── Tiere mit Befundung fuer den Filter "Nur Patienten mit Befund" (seit 107) ──
+  const loadBefundPatientIds=async(pid)=>{
+    if(!pid)return;
+    const{data,error}=await supabase.from("assessments").select("patient_id").eq("practice_id",pid);
+    if(error){showToast("error","Befunde konnten nicht geladen werden: "+error.message);return;}
+    setBefundPatientIds(new Set((data||[]).map(r=>r.patient_id)));
+  };
+
   // ── Edukations-Merkblätter (seit 069) ──
   const canEditSheet=(sh)=>sh.is_global?practice?.slug==="fitfundog":true;
   const sheetAssignedIds=(patientId)=>patientEdu.filter(pe=>pe.patient_id===patientId).map(pe=>pe.sheet_id);
@@ -2496,6 +2507,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
   const filteredPatients=patients.filter(p=>{
     const info=getPatientExerciseInfo(p.id);
     if(filterHasExercises&&info.count===0)return false;
+    if(filterHasBefund&&!befundPatientIds.has(p.id))return false;
     const q=patientSearch.trim().toLowerCase();
     if(!q)return true;
     const badgeStr=info.count>0?`${info.count} übung ${info.lastDateStr}`:"";
@@ -2938,7 +2950,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
             Icon={Icon}
             showToast={showToast}
             printParts={befundPrintParts}
-            onClose={()=>setBefundPatient(null)}
+            onClose={()=>{setBefundPatient(null);loadBefundPatientIds(practice?.id);}}
             onReportModeChange={(mode)=>{setPatients(prev=>prev.map(x=>x.id===befundPatient.id?{...x,report_mode:mode}:x));setBefundPatient(bp=>({...bp,report_mode:mode}));}}
           />
         </div>
@@ -2969,6 +2981,12 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                   {filterHasExercises&&<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3" strokeLinecap="round"><polyline points="20 6 9 17 4 12"/></svg>}
                 </div>
                 Nur Patienten mit Übungen
+              </div>
+              <div onClick={()=>setFilterHasBefund(v=>!v)} style={{display:"flex",alignItems:"center",gap:8,marginBottom:10,cursor:"pointer",fontFamily:"'DM Sans',sans-serif",fontSize:13,color:MUTED,userSelect:"none"}}>
+                <div style={{width:16,height:16,borderRadius:4,border:`1.5px solid ${filterHasBefund?BRAND:BORDER}`,background:filterHasBefund?BRAND:"white",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,transition:"background .15s,border-color .15s"}}>
+                  {filterHasBefund&&<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3" strokeLinecap="round"><polyline points="20 6 9 17 4 12"/></svg>}
+                </div>
+                Nur Patienten mit Befund
               </div>
               <div style={{display:"flex",flexDirection:"column",gap:10}}>
                 {filteredPatients.map(p=>{
