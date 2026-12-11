@@ -1002,6 +1002,7 @@ export default function App() {
   const [filterHasBefund,setFilterHasBefund]=useState(false); // seit 107
   const [befundPatientIds,setBefundPatientIds]=useState(()=>new Set()); // Tiere mit mind. einer Befundung (seit 107)
   const [nextStepsPid,setNextStepsPid]=useState(null); // Gefuehrter Ablauf nach Neuanlage: Befund + Merkblatt (seit 108)
+  const [nextStepsNoEdu,setNextStepsNoEdu]=useState(false); // "Kein Merkblatt erforderlich", nur fuer den laufenden Ablauf (seit 108)
   const [templateSearch,setTemplateSearch]=useState("");
   const templateListScrollRef=useRef(0);
   const [ownerSearch,setOwnerSearch]=useState("");
@@ -1848,7 +1849,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
     await loadAll(adminUserId);
     showToast("success","Patient angelegt");
     setSaving(false);setNewPatient(EMPTY_PATIENT);closeSheet();
-    if(data){setNextStepsPid(data);setSheet("nextSteps");}
+    if(data){setNextStepsPid(data);setNextStepsNoEdu(false);setSheet("nextSteps");}
   };
 
   const updatePatient=async()=>{
@@ -4197,25 +4198,28 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
         if(!np)return null;
         const steps=[
           {key:"befund",label:"Befund anlegen",done:befundPatientIds.has(np.id),go:()=>{closeSheet();setBefundPatient(np);window.scrollTo(0,0);}},
-          {key:"edu",label:"Merkblatt zuweisen",done:sheetAssignedIds(np.id).length>0,go:()=>{closeSheet();setEduOnlyWithSheets(false);setEduAssignPatient(np);setEduTab("assign");setPracticeTab("education");window.scrollTo(0,0);}},
+          {key:"edu",label:"Merkblatt zuweisen",done:sheetAssignedIds(np.id).length>0||nextStepsNoEdu,skipped:nextStepsNoEdu&&sheetAssignedIds(np.id).length===0,go:()=>{closeSheet();setEduOnlyWithSheets(false);setEduAssignPatient(np);setEduTab("assign");setPracticeTab("education");window.scrollTo(0,0);}},
         ];
         const allDone=steps.every(x=>x.done);
-        const finish=()=>{closeSheet();setNextStepsPid(null);};
+        const finish=()=>{closeSheet();setNextStepsPid(null);setNextStepsNoEdu(false);};
         return(
           <div className="overlay">
             <div className="sheet" onClick={e=>e.stopPropagation()}>
               <SheetHeader title={`Nächste Schritte für ${np.name||"den Patienten"}`} onClose={finish}/>
               <div style={{fontFamily:"'DM Sans',sans-serif",fontSize:13,color:MUTED,marginBottom:14}}>{allDone?"Alles erledigt.":"Was noch fehlt, ist unten offen. Nach jedem Schritt kommst du hierher zurück."}</div>
               <div style={{display:"flex",flexDirection:"column",gap:10,marginBottom:18}}>
-                {steps.map(st=>(
-                  <button key={st.key} className="btn" onClick={st.go} style={{display:"flex",alignItems:"center",gap:12,width:"100%",textAlign:"left",padding:"14px",borderRadius:12,border:`1.5px solid ${st.done?BORDER:BRAND}`,background:st.done?LIGHT:"white",minHeight:52}}>
+                {steps.map(st=>(<div key={st.key}>
+                  <button className="btn" onClick={st.go} style={{display:"flex",alignItems:"center",gap:12,width:"100%",textAlign:"left",padding:"14px",borderRadius:12,border:`1.5px solid ${st.done?BORDER:BRAND}`,background:st.done?LIGHT:"white",minHeight:52}}>
                     <div style={{width:22,height:22,borderRadius:"50%",border:`1.5px solid ${st.done?BRAND:BORDER}`,background:st.done?BRAND:"white",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0}}>
                       {st.done&&<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#102828" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>}
                     </div>
-                    <div style={{flex:1,fontFamily:"'DM Sans',sans-serif",fontSize:14,fontWeight:700,color:st.done?MUTED:"#102828"}}>{st.label}{st.done&&<span style={{fontWeight:400}}> · erledigt</span>}</div>
+                    <div style={{flex:1,fontFamily:"'DM Sans',sans-serif",fontSize:14,fontWeight:700,color:st.done?MUTED:"#102828"}}>{st.label}{st.done&&<span style={{fontWeight:400}}>{st.skipped?" · nicht erforderlich":" · erledigt"}</span>}</div>
                     <Icon name="chevron" size={13} color={ACCENT}/>
                   </button>
-                ))}
+                  {st.key==="edu"&&!st.done&&(
+                    <button className="btn" onClick={()=>setNextStepsNoEdu(true)} style={{display:"block",margin:"6px 0 0 auto",padding:"6px 4px",background:"none",color:MUTED,fontFamily:"'DM Sans',sans-serif",fontSize:12,fontWeight:600,textDecoration:"underline"}}>Kein Merkblatt erforderlich</button>
+                  )}
+                </div>))}
               </div>
               <button className="btn" onClick={finish} style={{width:"100%",padding:"13px",borderRadius:11,background:allDone?BRAND:LIGHT,color:allDone?"#102828":DARK,fontFamily:"'DM Sans',sans-serif",fontWeight:700,fontSize:14}}>{allDone?"Fertig":"Später"}</button>
             </div>
