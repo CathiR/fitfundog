@@ -5,7 +5,7 @@ import { openPrintView, closePrintView } from "./printView";
 
 // Praxis-Slug wird automatisch anhand der Domain erkannt
 const PRACTICE_SLUG = window.location.hostname.includes("animalbalance") ? "animalbalance" : "fitfundog";
-const APP_VERSION = "2026-12-11-108";
+const APP_VERSION = "2026-12-11-109";
 
 // Zeitlimit für Supabase-Anfragen beim Start (seit 081) — ohne hängt die App bei Server-Störungen endlos auf dem Ladebildschirm
 const LOAD_TIMEOUT_MS = 15000;
@@ -57,7 +57,7 @@ const getDifficultyColor=()=>({"Leicht":BRAND,"Mittel":MID,"Schwer":"#C0392B"});
 let difficultyColor=getDifficultyColor();
 
 // ── PatientCard OUTSIDE App to allow useState and avoid IIFE ──
-const PatientCard = ({ p, userEmail, info, patExs, onPrint, onMail, onEdit, onDelete, onHistory, onBefund }) => {
+const PatientCard = ({ p, userEmail, info, patExs, onPrint, onMail, onEdit, onDelete, onHistory, onBefund, missBefund, missEdu, onEdu }) => {
   const [open, setOpen] = useState(false);
   return (
     <div className="card" style={{padding:"13px 14px 12px"}}>
@@ -91,6 +91,8 @@ const PatientCard = ({ p, userEmail, info, patExs, onPrint, onMail, onEdit, onDe
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={MID} strokeWidth="2.5" strokeLinecap="round"><polyline points={open?"18 15 12 9 6 15":"6 9 12 15 18 9"}/></svg>
               </button>
             :<span className="tag" style={{background:"#F5F5F5",color:"#aaa"}}>Keine Übungen</span>}
+          {missBefund&&<button className="btn" onClick={onBefund} style={{background:"#F6E6E2",color:"#A8401A",borderRadius:20,padding:"2px 9px",fontFamily:"'DM Sans',sans-serif",fontSize:11,fontWeight:700}}>Kein Befund</button>}
+          {missEdu&&<button className="btn" onClick={onEdu} style={{background:"#FFF3E0",color:"#E65100",borderRadius:20,padding:"2px 9px",fontFamily:"'DM Sans',sans-serif",fontSize:11,fontWeight:700}}>Kein Merkblatt</button>}
         </div>
       </div>
       {open&&patExs.length>0&&(
@@ -1002,7 +1004,9 @@ export default function App() {
   const [filterHasBefund,setFilterHasBefund]=useState(false); // seit 107
   const [befundPatientIds,setBefundPatientIds]=useState(()=>new Set()); // Tiere mit mind. einer Befundung (seit 107)
   const [nextStepsPid,setNextStepsPid]=useState(null); // Gefuehrter Ablauf nach Neuanlage: Befund + Merkblatt (seit 108)
-  const [nextStepsNoEdu,setNextStepsNoEdu]=useState(false); // "Kein Merkblatt erforderlich", nur fuer den laufenden Ablauf (seit 108)
+  // Hinweise "Kein Befund"/"Kein Merkblatt" auf der Patientenkarte nur fuer Tiere der letzten 60 Tage (seit 109)
+  const RECENT_PATIENT_DAYS=60;
+  const isRecentPatient=(p)=>!!p?.created_at&&(Date.now()-new Date(p.created_at).getTime())<RECENT_PATIENT_DAYS*24*3600*1000;
   const [templateSearch,setTemplateSearch]=useState("");
   const templateListScrollRef=useRef(0);
   const [ownerSearch,setOwnerSearch]=useState("");
@@ -1849,7 +1853,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
     await loadAll(adminUserId);
     showToast("success","Patient angelegt");
     setSaving(false);setNewPatient(EMPTY_PATIENT);closeSheet();
-    if(data){setNextStepsPid(data);setNextStepsNoEdu(false);setSheet("nextSteps");}
+    if(data){setNextStepsPid(data);setSheet("nextSteps");}
   };
 
   const updatePatient=async()=>{
@@ -2009,6 +2013,12 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
 
   // ── Edukations-Merkblätter (seit 069) ──
   const canEditSheet=(sh)=>sh.is_global?practice?.slug==="fitfundog":true;
+  // "Kein Merkblatt erforderlich" beim Tier speichern (seit 109)
+  const setEduNotNeeded=async(patientId,val)=>{
+    const{error}=await supabase.from("patients").update({edu_not_needed:val}).eq("id",patientId);
+    if(error){showToast("error","Fehler: "+error.message);return;}
+    setPatients(ps=>ps.map(x=>x.id===patientId?{...x,edu_not_needed:val}:x));
+  };
   const sheetAssignedIds=(patientId)=>patientEdu.filter(pe=>pe.patient_id===patientId).map(pe=>pe.sheet_id);
 
   const addSheet=async()=>{
@@ -3009,6 +3019,9 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                       onDelete={()=>{setSheetData(p);setSheet("confirmDeletePt");}}
                       onHistory={()=>openHistory(p)}
                       onBefund={()=>{setBefundPatient(p);window.scrollTo(0,0);}}
+                      missBefund={isRecentPatient(p)&&!befundPatientIds.has(p.id)}
+                      missEdu={isRecentPatient(p)&&!p.edu_not_needed&&sheetAssignedIds(p.id).length===0}
+                      onEdu={()=>{setEduOnlyWithSheets(false);setEduAssignPatient(p);setEduTab("assign");setPracticeTab("education");window.scrollTo(0,0);}}
                     />
                   );
                 })}
@@ -3830,6 +3843,15 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                   <div style={{fontFamily:"'DM Sans',sans-serif",fontSize:11,color:MUTED}}>Besitzer wird alle 4 Wochen um 13 kurze Fragen gebeten (Score 0–52)</div>
                 </div>
               </div>
+              <div onClick={()=>setEditPatientData(p=>({...p,edu_not_needed:!p.edu_not_needed}))} style={{display:"inline-flex",alignItems:"flex-start",gap:8,cursor:"pointer"}}>
+                <div style={{width:16,height:16,borderRadius:4,border:`1.5px solid ${editPatientData.edu_not_needed?BRAND:BORDER}`,background:editPatientData.edu_not_needed?BRAND:"white",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,marginTop:1}}>
+                  {editPatientData.edu_not_needed&&<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#102828" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>}
+                </div>
+                <div>
+                  <div style={{fontFamily:"'DM Sans',sans-serif",fontSize:13,fontWeight:600,color:"#102828"}}>Kein Merkblatt erforderlich</div>
+                  <div style={{fontFamily:"'DM Sans',sans-serif",fontSize:11,color:MUTED}}>Blendet den Hinweis „Kein Merkblatt“ auf der Patientenkarte aus</div>
+                </div>
+              </div>
               <div style={{background:LIGHT,borderRadius:12,padding:"14px"}}>
                 <div style={{fontFamily:"'Playfair Display',serif",fontSize:14,fontWeight:700,color:DARK,marginBottom:10}}>Login-Konto</div>
                 {editPatientData.user_id&&getUserEmail(editPatientData.user_id)&&(
@@ -4198,10 +4220,10 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
         if(!np)return null;
         const steps=[
           {key:"befund",label:"Befund anlegen",done:befundPatientIds.has(np.id),go:()=>{closeSheet();setBefundPatient(np);window.scrollTo(0,0);}},
-          {key:"edu",label:"Merkblatt zuweisen",done:sheetAssignedIds(np.id).length>0||nextStepsNoEdu,skipped:nextStepsNoEdu&&sheetAssignedIds(np.id).length===0,go:()=>{closeSheet();setEduOnlyWithSheets(false);setEduAssignPatient(np);setEduTab("assign");setPracticeTab("education");window.scrollTo(0,0);}},
+          {key:"edu",label:"Merkblatt zuweisen",done:sheetAssignedIds(np.id).length>0||!!np.edu_not_needed,skipped:!!np.edu_not_needed&&sheetAssignedIds(np.id).length===0,go:()=>{closeSheet();setEduOnlyWithSheets(false);setEduAssignPatient(np);setEduTab("assign");setPracticeTab("education");window.scrollTo(0,0);}},
         ];
         const allDone=steps.every(x=>x.done);
-        const finish=()=>{closeSheet();setNextStepsPid(null);setNextStepsNoEdu(false);};
+        const finish=()=>{closeSheet();setNextStepsPid(null);};
         return(
           <div className="overlay">
             <div className="sheet" onClick={e=>e.stopPropagation()}>
@@ -4217,7 +4239,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                     <Icon name="chevron" size={13} color={ACCENT}/>
                   </button>
                   {st.key==="edu"&&!st.done&&(
-                    <button className="btn" onClick={()=>setNextStepsNoEdu(true)} style={{display:"block",margin:"6px 0 0 auto",padding:"6px 4px",background:"none",color:MUTED,fontFamily:"'DM Sans',sans-serif",fontSize:12,fontWeight:600,textDecoration:"underline"}}>Kein Merkblatt erforderlich</button>
+                    <button className="btn" onClick={()=>setEduNotNeeded(np.id,true)} style={{display:"block",margin:"6px 0 0 auto",padding:"6px 4px",background:"none",color:MUTED,fontFamily:"'DM Sans',sans-serif",fontSize:12,fontWeight:600,textDecoration:"underline"}}>Kein Merkblatt erforderlich</button>
                   )}
                 </div>))}
               </div>
