@@ -1,0 +1,8 @@
+{"kategorie": "Gesundheit & Wissen", "stil": "hell", "folien": [
+ {"typ": "titel", "titel": "Arthrose beim Hund", "unter": "So bleibt dein Hund trotz Gelenkverschleiß beweglich"},
+ {"typ": "liste", "kopf": "Woran du Arthrose erkennst", "punkte": ["Steifes Aufstehen nach dem Liegen", "Weniger Spielfreude, kürzere Ausdauer", "Zögern vor Treppen, Sprüngen oder dem Auto", "Lecken an einem bestimmten Gelenk", "Gereiztheit bei Berührung an Hüfte oder Rücken"]},
+ {"typ": "text", "kopf": "Der häufigste Fehler: zu viel Schonung", "text": "Ein Gelenk, das sich wenig bewegt, versteift weiter, und die stützende Muskulatur baut ab. Besser: täglich mehrere kurze Runden statt selten eine lange."},
+ {"typ": "text", "kopf": "Gewicht ist der größte Hebel", "text": "Schon wenige Kilo zu viel verstärken die Schmerzen oft deutlich. Ein schlanker Hund mit Arthrose läuft meist viel besser. Leckerli und Kauartikel zählen mit."},
+ {"typ": "liste", "kopf": "Den Alltag gelenkfreundlich gestalten", "punkte": ["Rutschige Böden mit Teppichläufern entschärfen", "Krallen und Pfotenfell kurz halten", "Warmes, gepolstertes Lager ohne Zugluft", "Rampe statt Sprung ins Auto oder aufs Sofa"]},
+ {"typ": "cta", "kopf": "Mehr dazu im Blog", "text": "Wie Physiotherapie bei Arthrose helfen kann und was du sonst noch tun kannst, liest du im ganzen Beitrag. Link in Bio."}
+]}
