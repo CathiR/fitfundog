@@ -1,6 +1,8 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { supabase } from "./supabase";
 import { openPrintView } from "./printView";
+import { useBackLayer } from "./backButton";
+import { DRAFT_TEXTS, todayStr as today, toDraft, emptyDraft, sameDraft, readDrafts, storeDraft, setDraftOpen, dropDraft } from "./befundDrafts";
 
 // ── Befundung (seit 101) ──
 // Nur fuer den Praxis-Admin. Besitzer sehen davon (noch) nichts: die Tabellen
@@ -71,9 +73,8 @@ const groupOf = (f) => (WS.includes(f.structure) ? "Wirbelsäule" : layerLabel(f
 const LIGHT_INPUT = { background: "white", color: "#102828", WebkitTextFillColor: "#102828", colorScheme: "light" };
 const mirror = (x, side) => (side === "rechts" ? 100 - x : x);
 const fmtDate = (d) => (d ? new Date(d + "T00:00:00").toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric" }) : "");
-const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const emptyDraft = () => ({ id: null, assessed_on: today(), anamnese: "", palpation: "", bewegung: "", empfehlung: "", internal_notes: "", findings: [] });
+const fmtStamp = (ms) => new Date(ms).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) + " Uhr";
 const missingFields = (d) => FIELDS.filter((f) => !(d[f.key] || "").trim()).map((f) => f.label);
 
 // Pins einer Seite; mehrere Befunde in derselben Region werden leicht versetzt
@@ -118,8 +119,14 @@ const Befundung = ({ patient, practice, colors, Icon, onClose, onReportModeChang
   const { DARK, LIGHT, BORDER, MUTED, BRAND } = colors;
   const font = "'DM Sans',sans-serif";
   const [assessments, setAssessments] = useState(null);
-  const [draft, setDraft] = useState(null);
-  const [dirty, setDirty] = useState(false);
+  // Entwürfe auf diesem Gerät (seit 110): War zuletzt einer offen, geht es genau dort weiter (Reiterwechsel, Neuladen)
+  const [stored, setStored] = useState(() => readDrafts(patient.id));
+  const [resume] = useState(() => Object.values(stored).filter((e) => e.open).sort((a, b) => b.at - a.at)[0] || null);
+  const [draft, setDraft] = useState(resume ? resume.draft : null);
+  const latest = useRef(draft); // aktueller Stand auch in laufenden Speichervorgängen
+  const kept = useRef(true); // false = Browserspeicher gesperrt, dann vor dem Schließen nachfragen
+  const [restoredAt, setRestoredAt] = useState(resume ? resume.at : 0); // > 0: Stand kommt vom Gerät, Hinweisleiste mit "Verwerfen"
+  const [dirty, setDirty] = useState(!!resume);
   const [saving, setSaving] = useState(false);
   const [tab, setTab] = useState("befund");
   const [layer, setLayer] = useState("muskeln");
@@ -127,12 +134,12 @@ const Befundung = ({ patient, practice, colors, Icon, onClose, onReportModeChang
   const [sheetRegion, setSheetRegion] = useState(null);
   const [form, setForm] = useState({ structure: null, finding_type: null, severity: null, note: "" });
   const [msg, setMsg] = useState("");
-  const [confirmDelete, setConfirmDelete] = useState(null);
+  const [ask, setAsk] = useState(null); // Rückfrage: { a } = Befund löschen, { d } = Entwurf verwerfen
   const [reportMode, setReportMode] = useState(patient.report_mode || "einfach");
 
   const [reloadKey, setReloadKey] = useState(0);
   const [loadError, setLoadError] = useState(false);
-  const load = () => setReloadKey((k) => k + 1);
+  const load = () => { setLoadError(false); setReloadKey((k) => k + 1); };
   useEffect(() => {
     let alive = true;
     supabase
@@ -144,18 +151,31 @@ const Befundung = ({ patient, practice, colors, Icon, onClose, onReportModeChang
       .then(({ data, error }) => {
         if (!alive) return;
         setLoadError(!!error);
-        setAssessments((data || []).map((a) => ({ ...a, findings: (a.assessment_findings || []).sort((x, y) => new Date(x.created_at) - new Date(y.created_at)) })));
+        if (!error) setAssessments((data || []).map((a) => ({ ...a, findings: (a.assessment_findings || []).sort((x, y) => new Date(x.created_at) - new Date(y.created_at)) })));
       });
     return () => { alive = false; };
   }, [patient.id, reloadKey]);
   const Ic = Icon;
 
-  const update = (patch) => { setDraft((d) => ({ ...d, ...patch })); setDirty(true); };
-  const openDraft = (a) => { setDraft(a ? { ...a, findings: a.findings.map((f) => ({ ...f })) } : emptyDraft()); setDirty(!a); setTab("befund"); setMsg(""); };
-  const closeDraft = () => {
-    if (dirty && !window.confirm("Ungespeicherte Änderungen verwerfen?")) return;
-    setDraft(null); setDirty(false); setSheetRegion(null);
+  const show = (d) => { latest.current = d; setDraft(d); };
+  const update = (patch) => {
+    const next = { ...latest.current, ...patch };
+    show(next); setDirty(true);
+    kept.current = storeDraft(patient.id, next, true);
   };
+  const openDraft = (a, entry = a && stored[a.id]) => {
+    show(entry ? entry.draft : a ? toDraft(a) : emptyDraft());
+    if (entry) setDraftOpen(patient.id, entry.draft.id, true);
+    setDirty(!a || !!entry); setRestoredAt(entry ? entry.at : 0); setTab("befund"); setMsg("");
+  };
+  const leaveDraft = () => { show(null); setDirty(false); setSheetRegion(null); setAsk(null); setStored(readDrafts(patient.id)); };
+  // Schließen verwirft nichts mehr: Der Entwurf bleibt auf dem Gerät und steht in der Übersicht
+  const closeDraft = () => {
+    if (dirty && !kept.current && !window.confirm("Ungespeicherte Änderungen verwerfen?")) return;
+    setDraftOpen(patient.id, latest.current.id, false);
+    leaveDraft();
+  };
+  const discardDraft = (d) => { dropDraft(patient.id, d.id); leaveDraft(); showToast("success", d.isNew ? "Entwurf verworfen." : "Änderungen verworfen."); };
 
   const save = async () => {
     if (!draft || saving) return;
@@ -166,39 +186,33 @@ const Befundung = ({ patient, practice, colors, Icon, onClose, onReportModeChang
       return;
     }
     setSaving(true);
-    const row = {
-      practice_id: practice.id, patient_id: patient.id, assessed_on: draft.assessed_on || today(),
-      anamnese: draft.anamnese, palpation: draft.palpation, bewegung: draft.bewegung, empfehlung: draft.empfehlung,
-      internal_notes: draft.internal_notes, updated_at: new Date().toISOString(),
-    };
-    let id = draft.id;
-    if (id) {
-      const { error } = await supabase.from("assessments").update(row).eq("id", id);
-      if (error) { setSaving(false); showToast("error", "Speichern fehlgeschlagen."); return; }
-    } else {
-      const { data, error } = await supabase.from("assessments").insert(row).select("id").single();
-      if (error || !data) { setSaving(false); showToast("error", "Speichern fehlgeschlagen."); return; }
-      id = data.id;
-    }
-    // Einzelbefunde komplett ersetzen (einfach und robust bei wenigen Zeilen pro Termin)
-    const { error: delErr } = await supabase.from("assessment_findings").delete().eq("assessment_id", id);
-    if (delErr) { setSaving(false); showToast("error", "Befunde konnten nicht gespeichert werden."); return; }
-    if (draft.findings.length) {
-      const rows = draft.findings.map((f) => ({ assessment_id: id, layer: f.layer, side: f.side, region: f.region, structure: f.structure, finding_type: f.finding_type, severity: f.severity, note: f.note || "" }));
-      const { error: insErr } = await supabase.from("assessment_findings").insert(rows);
-      if (insErr) { setSaving(false); showToast("error", "Befunde konnten nicht gespeichert werden."); return; }
-    }
-    setDraft((d) => ({ ...d, id }));
-    setDirty(false);
+    const sent = latest.current;
+    // Befund und Einzelbefunde in einem Schritt: ganz oder gar nicht. Wiederholen trifft denselben Befund (seit 110)
+    const { error } = await supabase.rpc("save_assessment", {
+      p_assessment: { id: sent.id, practice_id: practice.id, patient_id: patient.id, assessed_on: sent.assessed_on, ...Object.fromEntries(DRAFT_TEXTS.map((k) => [k, sent[k]])) },
+      p_findings: sent.findings,
+    });
     setSaving(false);
+    if (error) { showToast("error", "Speichern fehlgeschlagen." + (kept.current ? " Der Entwurf bleibt auf diesem Gerät." : "") + " Bitte erneut versuchen."); return; }
+    // Während des Speicherns weitergeschrieben: der neuere Stand bleibt als Entwurf stehen
+    const entry = readDrafts(patient.id)[sent.id];
+    if (entry && !sameDraft(entry.draft, sent)) storeDraft(patient.id, { ...entry.draft, isNew: false }, entry.open);
+    else dropDraft(patient.id, sent.id);
+    if (latest.current?.id === sent.id) {
+      setDirty(!sameDraft(latest.current, sent));
+      setRestoredAt(0);
+      show({ ...latest.current, isNew: false });
+    }
+    setStored(readDrafts(patient.id));
     showToast("success", "Befund gespeichert.");
     load();
   };
 
   const removeAssessment = async (a) => {
     const { error } = await supabase.from("assessments").delete().eq("id", a.id);
-    setConfirmDelete(null);
+    setAsk(null);
     if (error) { showToast("error", "Löschen fehlgeschlagen."); return; }
+    dropDraft(patient.id, a.id); setStored(readDrafts(patient.id));
     showToast("success", "Befund gelöscht.");
     load();
   };
@@ -213,7 +227,7 @@ const Befundung = ({ patient, practice, colors, Icon, onClose, onReportModeChang
   // Termine fuer den Verlauf: alle gespeicherten bis zum Datum des aktuellen Befunds, aktueller Stand zuletzt
   const sessionsFor = (d) => {
     const others = (assessments || []).filter((a) => a.id !== d.id && a.assessed_on <= d.assessed_on).sort((a, b) => (a.assessed_on < b.assessed_on ? -1 : a.assessed_on > b.assessed_on ? 1 : 0));
-    return others.map((a) => ({ label: fmtDate(a.assessed_on).slice(0, 6), findings: a.findings })).concat([{ label: d.id ? fmtDate(d.assessed_on).slice(0, 6) : "heute", findings: d.findings }]).slice(-6);
+    return others.map((a) => ({ label: fmtDate(a.assessed_on).slice(0, 6), findings: a.findings })).concat([{ label: d.isNew ? "heute" : fmtDate(d.assessed_on).slice(0, 6), findings: d.findings }]).slice(-6);
   };
 
   const blockers = (d) => {
@@ -225,6 +239,7 @@ const Befundung = ({ patient, practice, colors, Icon, onClose, onReportModeChang
     const b = blockers(draft);
     if (b.length) { setMsg("Noch nicht vollständig. Bitte " + b.join(" und ") + "."); return; }
     if (dirty) { setMsg("Bitte zuerst speichern, dann das PDF erstellen."); return; }
+    if (!assessments || loadError) { setMsg("Die früheren Befunde sind noch nicht geladen, im PDF würde der Verlauf fehlen. Bitte gleich noch einmal versuchen."); if (loadError) load(); return; }
     const simple = reportMode === "einfach";
     const nm = (t) => (simple ? lay(t) : t);
     const origin = window.location.origin;
@@ -260,6 +275,12 @@ ${parts.footer}
     openPrintView(html);
     setMsg("");
   };
+
+  // Zurück-Taste (seit 110): schließt der Reihe nach Rückfrage, Fenster zur Stelle, Befund, Befundung
+  useBackLayer(true, onClose);
+  useBackLayer(!!draft, closeDraft);
+  useBackLayer(!!(draft && sheetRegion), () => setSheetRegion(null));
+  useBackLayer(!!ask, () => setAsk(null));
 
   // ── kleine Bausteine ──
   const seg = (items, value, onPick) => (
@@ -321,8 +342,36 @@ ${parts.footer}
     );
   };
 
+  const askBox = ask && (() => {
+    const [title, text, action, run] = ask.a
+      ? ["Befund löschen?", `Der Befund vom ${fmtDate(ask.a.assessed_on)} wird mit allen Einträgen gelöscht. Das lässt sich nicht rückgängig machen.`, "Löschen", () => removeAssessment(ask.a)]
+      : ask.d.isNew
+        ? ["Entwurf verwerfen?", `Der Entwurf vom ${fmtDate(ask.d.assessed_on)} wurde noch nicht gespeichert und wird gelöscht. Das lässt sich nicht rückgängig machen.`, "Verwerfen", () => discardDraft(ask.d)]
+        : ["Änderungen verwerfen?", `Die noch nicht gespeicherten Änderungen am Befund vom ${fmtDate(ask.d.assessed_on)} gehen verloren. Der gespeicherte Befund bleibt erhalten.`, "Verwerfen", () => discardDraft(ask.d)];
+    return (
+      <div style={{ position: "fixed", inset: 0, background: "rgba(16,40,40,.45)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
+        <div className="card" style={{ padding: 20, maxWidth: 360, width: "100%" }}>
+          <div style={{ fontFamily: "'Playfair Display',serif", fontSize: 17, fontWeight: 700, color: DARK, marginBottom: 8 }}>{title}</div>
+          <div style={{ fontFamily: font, fontSize: 14, color: "#102828", marginBottom: 16 }}>{text}</div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <button className="btn" onClick={() => setAsk(null)} style={{ flex: 1, minHeight: 44, borderRadius: 10, border: `1.5px solid ${DARK}`, color: DARK, fontFamily: font, fontWeight: 700 }}>Abbrechen</button>
+            <button className="btn" onClick={run} style={{ flex: 1, minHeight: 44, borderRadius: 10, background: "#C0392B", color: "white", fontFamily: font, fontWeight: 700 }}>{action}</button>
+          </div>
+        </div>
+      </div>
+    );
+  })();
+  const loadNotice = loadError && (
+    <div className="card" style={{ padding: 14, marginBottom: 10, color: "#A8401A", fontFamily: font, fontSize: 14, display: "flex", alignItems: "center", gap: 10 }}>
+      <span style={{ flex: 1 }}>Befunde konnten nicht geladen werden.</span>
+      <button className="btn" onClick={load} style={{ flexShrink: 0, minHeight: 40, padding: "0 12px", borderRadius: 10, border: "1.5px solid #A8401A", color: "#A8401A", fontFamily: font, fontSize: 13, fontWeight: 700 }}>Erneut versuchen</button>
+    </div>
+  );
+
   // ── Übersicht der Termine ──
   if (!draft) {
+    // Entwürfe ohne gespeicherten Befund stehen als eigene Karten oben, geänderte Befunde sind in der Liste markiert
+    const ownCards = Object.values(stored).filter((e) => !(assessments || []).some((a) => a.id === e.draft.id) && (e.draft.isNew || (assessments && !loadError))).sort((a, b) => b.at - a.at);
     return (
       <div style={{ padding: "16px 14px" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14 }}>
@@ -335,9 +384,19 @@ ${parts.footer}
         <button className="btn" onClick={() => openDraft(null)} style={{ width: "100%", background: BRAND, color: "#102828", borderRadius: 12, padding: "12px 14px", fontFamily: font, fontSize: 14, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, marginBottom: 14 }}>
           <Ic name="plus" size={15} color="#102828" /> Neuer Befund
         </button>
-        {loadError && <div className="card" style={{ padding: 14, marginBottom: 10, color: "#A8401A", fontFamily: font, fontSize: 14 }}>Befunde konnten nicht geladen werden. Bitte später erneut versuchen.</div>}
-        {assessments === null && <div className="card" style={{ padding: 20, textAlign: "center", color: MUTED, fontFamily: font, fontSize: 14 }}>Lädt...</div>}
-        {assessments && assessments.length === 0 && <div className="card" style={{ padding: 20, textAlign: "center", color: MUTED, fontFamily: font, fontSize: 14 }}>Noch keine Befunde für {patient.name}.</div>}
+        {ownCards.map((e) => (
+          <div key={e.draft.id} className="card" style={{ padding: "12px 14px", marginBottom: 10, display: "flex", alignItems: "center", gap: 10, border: "1.5px solid #A8401A" }}>
+            <button className="btn" onClick={() => openDraft(null, e)} style={{ flex: 1, minWidth: 0, textAlign: "left", display: "flex", flexDirection: "column", gap: 3 }}>
+              <span style={{ fontFamily: font, fontSize: 15, fontWeight: 700, color: "#102828" }}>Entwurf vom {fmtDate(e.draft.assessed_on)}</span>
+              <span style={{ fontFamily: font, fontSize: 12, color: "#A8401A", fontWeight: 600 }}>Noch nicht gespeichert · geändert am {fmtStamp(e.at)}</span>
+              <span style={{ fontFamily: font, fontSize: 13, color: DARK, fontWeight: 700 }}>Weiter bearbeiten</span>
+            </button>
+            <button className="iBtn" aria-label="Entwurf verwerfen" onClick={() => setAsk({ d: e.draft })} style={{ background: "#FFE8E8" }}><Ic name="trash" size={13} color="#C0392B" /></button>
+          </div>
+        ))}
+        {loadNotice}
+        {assessments === null && !loadError && <div className="card" style={{ padding: 20, textAlign: "center", color: MUTED, fontFamily: font, fontSize: 14 }}>Lädt...</div>}
+        {assessments && assessments.length === 0 && !loadError && ownCards.length === 0 && <div className="card" style={{ padding: 20, textAlign: "center", color: MUTED, fontFamily: font, fontSize: 14 }}>Noch keine Befunde für {patient.name}.</div>}
         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           {(assessments || []).map((a) => {
             const miss = missingFields(a);
@@ -346,24 +405,14 @@ ${parts.footer}
                 <button className="btn" onClick={() => openDraft(a)} style={{ flex: 1, minWidth: 0, textAlign: "left", display: "flex", flexDirection: "column", gap: 3 }}>
                   <span style={{ fontFamily: font, fontSize: 15, fontWeight: 700, color: "#102828" }}>Befund vom {fmtDate(a.assessed_on)}</span>
                   <span style={{ fontFamily: font, fontSize: 12, color: MUTED }}>{a.findings.length} {a.findings.length === 1 ? "Befund" : "Befunde"}{miss.length ? ` · unvollständig (${miss.join(", ")})` : ""}</span>
+                  {stored[a.id] && <span style={{ fontFamily: font, fontSize: 12, color: "#A8401A", fontWeight: 600 }}>Änderungen noch nicht gespeichert</span>}
                 </button>
-                <button className="iBtn" aria-label="Befund löschen" onClick={() => setConfirmDelete(a)} style={{ background: "#FFE8E8" }}><Ic name="trash" size={13} color="#C0392B" /></button>
+                <button className="iBtn" aria-label="Befund löschen" onClick={() => setAsk({ a })} style={{ background: "#FFE8E8" }}><Ic name="trash" size={13} color="#C0392B" /></button>
               </div>
             );
           })}
         </div>
-        {confirmDelete && (
-          <div style={{ position: "fixed", inset: 0, background: "rgba(16,40,40,.45)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 20 }}>
-            <div className="card" style={{ padding: 20, maxWidth: 360, width: "100%" }}>
-              <div style={{ fontFamily: "'Playfair Display',serif", fontSize: 17, fontWeight: 700, color: DARK, marginBottom: 8 }}>Befund löschen?</div>
-              <div style={{ fontFamily: font, fontSize: 14, color: "#102828", marginBottom: 16 }}>Der Befund vom {fmtDate(confirmDelete.assessed_on)} wird mit allen Einträgen gelöscht. Das lässt sich nicht rückgängig machen.</div>
-              <div style={{ display: "flex", gap: 8 }}>
-                <button className="btn" onClick={() => setConfirmDelete(null)} style={{ flex: 1, minHeight: 44, borderRadius: 10, border: `1.5px solid ${DARK}`, color: DARK, fontFamily: font, fontWeight: 700 }}>Abbrechen</button>
-                <button className="btn" onClick={() => removeAssessment(confirmDelete)} style={{ flex: 1, minHeight: 44, borderRadius: 10, background: "#C0392B", color: "white", fontFamily: font, fontWeight: 700 }}>Löschen</button>
-              </div>
-            </div>
-          </div>
-        )}
+        {askBox}
       </div>
     );
   }
@@ -389,6 +438,13 @@ ${parts.footer}
         </div>
         <button className="btn" onClick={save} disabled={saving} style={{ background: dirty ? DARK : LIGHT, color: dirty ? "white" : DARK, borderRadius: 10, padding: "9px 14px", fontFamily: font, fontSize: 13, fontWeight: 700 }}>{saving ? "Speichert..." : dirty ? "Speichern" : "Gespeichert"}</button>
       </div>
+
+      {restoredAt > 0 && (
+        <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 14px", background: "#F6E6E2", fontFamily: font, fontSize: 13, color: "#A8401A" }}>
+          <span style={{ flex: 1 }}>{draft.isNew ? "Entwurf" : "Änderungen"} vom {fmtStamp(restoredAt)}, noch nicht gespeichert.</span>
+          <button className="btn" onClick={() => setAsk({ d: draft })} style={{ flexShrink: 0, minHeight: 40, padding: "0 12px", borderRadius: 10, border: "1.5px solid #A8401A", color: "#A8401A", fontFamily: font, fontSize: 13, fontWeight: 700 }}>Verwerfen</button>
+        </div>
+      )}
 
       <div style={{ display: "flex", background: "white", borderBottom: `2px solid ${LIGHT}` }}>
         {[["befund", "Befund"], ["notizen", "Notizen"], ["verlauf", "Verlauf"], ["bericht", "Bericht"]].map(([id, lb]) => (
@@ -442,7 +498,8 @@ ${parts.footer}
 
         {tab === "verlauf" && (<>
           <div style={{ fontFamily: font, fontSize: 12, color: MUTED }}>Jede befundete Stelle über die letzten Termine bis zu diesem Befund.{dirty ? " Ungespeicherte Änderungen sind schon enthalten." : ""}</div>
-          <div className="card" style={{ padding: 12 }}>{verlauf(sessions, false)}</div>
+          {loadNotice}
+          {assessments ? <div className="card" style={{ padding: 12 }}>{verlauf(sessions, false)}</div> : !loadError && <div className="card" style={{ padding: 20, textAlign: "center", color: MUTED, fontFamily: font, fontSize: 14 }}>Lädt...</div>}
         </>)}
 
         {tab === "bericht" && (<>
@@ -519,6 +576,7 @@ ${parts.footer}
           </div>
         </div>
       )}
+      {askBox}
     </div>
   );
 };

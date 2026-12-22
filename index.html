@@ -11,6 +11,46 @@
         document.title = "Animal Balance Center";
       }
     </script>
+    <script>
+      // Notfallseite beim Start (seit 110): Laesst sich die App nicht laden, erscheint ein Hinweis statt einer weissen Seite.
+      // Sobald die App laeuft, uebernimmt ErrorBoundary.jsx. Bewusst altes JavaScript, damit es auch in alten Browsern laeuft.
+      (function () {
+        var done = false;
+        var TEXT = {
+          de: ["Die App konnte nicht geladen werden", "Bitte lade die Seite neu. Hilft das nicht, aktualisiere bitte dein Ger\u00e4t oder deinen Browser.", "Neu laden"],
+          en: ["The app could not be loaded", "Please reload the page. If that does not help, please update your device or your browser.", "Reload"],
+          es: ["No se pudo cargar la aplicaci\u00f3n", "Vuelve a cargar la p\u00e1gina. Si no ayuda, actualiza tu dispositivo o tu navegador.", "Volver a cargar"]
+        };
+        function show(message) {
+          var root = document.getElementById("root");
+          if (!root) { document.addEventListener("DOMContentLoaded", function () { show(message); }); return; }
+          if (done || window.__appStarted || root.children.length) return;
+          done = true;
+          var lang = "";
+          try { lang = localStorage.getItem("app_lang") || ""; } catch (e) { /* Speicher gesperrt */ }
+          var t = TEXT[lang] || TEXT[(navigator.language || "").slice(0, 2).toLowerCase()] || TEXT.de;
+          root.innerHTML = '<div role="alert" style="min-height:100vh;box-sizing:border-box;background:#F2F6F6;color:#102828;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;font-family:\'DM Sans\',sans-serif"><div style="font-size:20px;font-weight:700"></div><div style="font-size:14px;line-height:1.5;max-width:320px"></div><button type="button" style="min-height:46px;padding:0 24px;border:none;border-radius:12px;background:#102828;color:#fff;font:700 15px \'DM Sans\',sans-serif;cursor:pointer"></button></div>';
+          var parts = root.firstChild.children;
+          for (var i = 0; i < 3; i++) parts[i].textContent = t[i];
+          parts[2].onclick = function () { location.reload(); };
+          var base = "%VITE_SUPABASE_URL%", key = "%VITE_SUPABASE_ANON_KEY%";
+          if ("%PROD%" !== "true" || base.indexOf("http") !== 0) return;
+          try {
+            var x = new XMLHttpRequest();
+            x.open("POST", base + "/rest/v1/rpc/log_app_error");
+            x.setRequestHeader("apikey", key);
+            x.setRequestHeader("Authorization", "Bearer " + key);
+            x.setRequestHeader("Content-Type", "application/json");
+            x.send(JSON.stringify({ p: { kind: "start", area: "Start", role: "gast", practice: location.hostname.indexOf("animalbalance") !== -1 ? "animalbalance" : "fitfundog", message: message, device: navigator.userAgent } }));
+          } catch (e) { /* Meldung ist nicht wichtig genug fuer einen weiteren Fehler */ }
+        }
+        window.addEventListener("error", function (e) {
+          var el = e.target, own = location.origin;
+          if (el && el.tagName === "SCRIPT") { if ((el.src || "").indexOf(own) === 0) show("App-Datei nicht geladen: " + el.src.slice(own.length)); }
+          else if ((e.filename || "").indexOf(own) === 0) show((e.message || "Fehler") + " (" + e.filename.slice(own.length) + ":" + e.lineno + ")");
+        }, true);
+      })();
+    </script>
     <link rel="stylesheet" href="/fonts/fonts.css" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Fit Fun Dog</title>
