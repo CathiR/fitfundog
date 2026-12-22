@@ -1,15 +1,24 @@
 import { useState, useEffect, useRef, useCallback, startTransition } from "react";
-import { supabase } from "./supabase";
+import { supabase, writeState } from "./supabase";
 import Befundung from "./Befundung";
 import { openPrintView, closePrintView } from "./printView";
+import { useBackLayer } from "./backButton";
+import { draftPatientIds, dropPatientDrafts, dropAllDrafts } from "./befundDrafts";
+import { setErrorContext, reportLoadError } from "./errorLog";
 
 // Praxis-Slug wird automatisch anhand der Domain erkannt
 const PRACTICE_SLUG = window.location.hostname.includes("animalbalance") ? "animalbalance" : "fitfundog";
-const APP_VERSION = "2026-12-11-109";
+const APP_VERSION = "2026-12-22-110";
+setErrorContext({ version: APP_VERSION, practice: PRACTICE_SLUG }); // steht in jeder Meldung des Fehlerprotokolls (seit 110)
 
 // Zeitlimit für Supabase-Anfragen beim Start (seit 081) — ohne hängt die App bei Server-Störungen endlos auf dem Ladebildschirm
 const LOAD_TIMEOUT_MS = 15000;
 const withTimeout = (p, ms = LOAD_TIMEOUT_MS) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), ms))]);
+
+const REFRESH_MS = 60000; // Rückkehr in die App lädt neue Daten, höchstens einmal pro Minute (seit 110)
+const OWNER_PARTS = ["logs", "history", "feedback", "surveys", "sheets"]; // nur fehlende Teile, die Besitzer sehen, erzeugen dort einen Hinweis
+
+const localGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } }; // Browserspeicher kann gesperrt sein
 
 if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
 
@@ -57,7 +66,7 @@ const getDifficultyColor=()=>({"Leicht":BRAND,"Mittel":MID,"Schwer":"#C0392B"});
 let difficultyColor=getDifficultyColor();
 
 // ── PatientCard OUTSIDE App to allow useState and avoid IIFE ──
-const PatientCard = ({ p, userEmail, info, patExs, onPrint, onMail, onEdit, onDelete, onHistory, onBefund, missBefund, missEdu, onEdu }) => {
+const PatientCard = ({ p, userEmail, info, patExs, onPrint, onMail, onEdit, onDelete, onHistory, onBefund, missBefund, hasDraft, missEdu, onEdu }) => {
   const [open, setOpen] = useState(false);
   return (
     <div className="card" style={{padding:"13px 14px 12px"}}>
@@ -84,14 +93,14 @@ const PatientCard = ({ p, userEmail, info, patExs, onPrint, onMail, onEdit, onDe
         <div style={{display:"flex",gap:5,flexWrap:"wrap",alignItems:"center"}}>
           {userEmail
             ?<span className="tag" style={{background:"#E8F5E9",color:"#2E7D32",display:"inline-flex",alignItems:"center",gap:3}}><Icon name="mail" size={10} color="#2E7D32"/>{userEmail}</span>
-            :<span className="tag" style={{background:"#FFF3E0",color:"#E65100"}}>Kein Login</span>}
+            :p.user_id?null:<span className="tag" style={{background:"#FFF3E0",color:"#E65100"}}>Kein Login</span>}
           {info.count>0
             ?<button className="btn" onClick={()=>setOpen(o=>!o)} style={{display:"inline-flex",alignItems:"center",gap:4,background:BRAND+"18",borderRadius:20,padding:"2px 9px",fontFamily:"'DM Sans',sans-serif",fontSize:11,fontWeight:700,color:MID}}>
                 <Icon name="tip" size={10} color={MID}/>{info.count} {info.count===1?"Übung":"Übungen"} · {info.lastDateStr}
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke={MID} strokeWidth="2.5" strokeLinecap="round"><polyline points={open?"18 15 12 9 6 15":"6 9 12 15 18 9"}/></svg>
               </button>
             :<span className="tag" style={{background:"#F5F5F5",color:"#aaa"}}>Keine Übungen</span>}
-          {missBefund&&<button className="btn" onClick={onBefund} style={{background:"#F6E6E2",color:"#A8401A",borderRadius:20,padding:"2px 9px",fontFamily:"'DM Sans',sans-serif",fontSize:11,fontWeight:700}}>Kein Befund</button>}
+          {(hasDraft||missBefund)&&<button className="btn" onClick={onBefund} style={{background:hasDraft?"#A8401A":"#F6E6E2",color:hasDraft?"white":"#A8401A",borderRadius:20,padding:"2px 9px",fontFamily:"'DM Sans',sans-serif",fontSize:11,fontWeight:700}}>{hasDraft?"Befund nicht gespeichert":"Kein Befund"}</button>}
           {missEdu&&<button className="btn" onClick={onEdu} style={{background:"#FFF3E0",color:"#E65100",borderRadius:20,padding:"2px 9px",fontFamily:"'DM Sans',sans-serif",fontSize:11,fontWeight:700}}>Kein Merkblatt</button>}
         </div>
       </div>
@@ -584,7 +593,7 @@ const Icon = ({ name, size = 20, color = BRAND }) => {
 };
 
 const T = {
-  de: { saysThanks:(n)=>`${n} sagt Danke!`, calAgo:"vor 15 Wochen", calToday:"heute", calLegendDone:"Woche geschafft", calLegendCurrent:"diese Woche", logoutTitle:"Abmelden?", logoutText:"Du brauchst danach wieder deine Email und dein Passwort.", logoutConfirm:"Abmelden", keyPointsTitle:"Das Wichtigste", fbIntro:"Dein Feedback hilft dabei die App weiterzuentwickeln. Was funktioniert gut, was könnte besser sein?", fbPlaceholder:"Dein Feedback...", fbSend:"Feedback senden", delWarnTitle:"Achtung – diese Aktion ist unwiderruflich", delWarnText:"Dein Konto und alle damit verbundenen Daten werden dauerhaft gelöscht. Deine Therapiedaten bleiben bei deiner Therapeutin erhalten.", delWord:"LÖSCHEN", delConfirmLabel:(w)=>`Zur Bestätigung "${w}" eingeben`, delBusy:"Wird gelöscht...", delButton:"Konto unwiderruflich löschen", delError:(m)=>`Dein Konto kann nicht automatisch gelöscht werden. Bitte kontaktiere deine Therapeutin unter ${m} zur manuellen Löschung.`, pushIosFirst:"Bitte füge die App zuerst zum Home-Bildschirm hinzu (Safari → Teilen → Zum Home-Bildschirm). Danach öffne die App über das Home-Bildschirm-Icon und aktiviere die Erinnerungen erneut.", pushUnsupported:"Dein Browser unterstützt keine Push-Benachrichtigungen. Bitte nutze Safari auf iOS 16.4+ oder Chrome auf Android.", pushNotAllowed:"Benachrichtigungen wurden nicht erlaubt. Bitte erlaube sie und versuche es erneut.", pushEnableError:"Fehler beim Aktivieren: ", pwChanged:"Passwort geändert", appSub:"Tierphysiotherapie & Osteopathie", loadErrorTitle:"Verbindung gestört", loadErrorText:"Die App kann gerade keine Verbindung zur Praxis herstellen. Deine Daten sind sicher — bitte versuche es in ein paar Minuten erneut.", loadErrorRetry:"Erneut versuchen", saveErrorToast:"Das konnte nicht gespeichert werden. Bitte erneut versuchen.", loadErrorToast:"Daten konnten nicht aktualisiert werden. Bitte später erneut versuchen.", navOwner:"Home", navTherapist:"Praxis", navInfo:"Info", navProfile:"Profil", navAdmin:"Admin", progress:"Heutiger Fortschritt", exercisesDone:"Übungen abgeschlossen", allDone:(n)=>`Alle Übungen erledigt! ${n} sagt Danke!`, noPatient:"Noch kein Patient angelegt", noExercises:"Noch keine Übungen zugewiesen.", all:"Alle", selectPatient:"Patient auswählen...", noPatientSelected:"Bitte einen Patienten auswählen.", homeExercises:(n)=>`Heimübungen (${n})`, noExercisesYet:"Noch keine Übungen.", step:"Schritt für Schritt", description:"Beschreibung", watchVideo:"Video ansehen", phaseFrom:(d)=>`ab ${d}`, phaseEnded:"Phase beendet", surveyCardTitle:(n)=>`Kurzer Check-up für ${n}`, surveyCardText:"13 kurze Fragen zur Beweglichkeit — ca. 3 Minuten. Hilft deiner Praxis, den Verlauf objektiv zu beurteilen.", surveyStart:"Jetzt ausfüllen", surveyTitle:"Mobilitäts-Check", surveyIntro:"Denke an die letzten 2 Wochen. 0 = gar nicht, 4 = sehr stark.", surveySubmit:"Absenden", surveyThanks:"Danke! Check-up gespeichert.", surveyProgress:(a,b)=>`${a} von ${b} beantwortet`, surveyPrevAnswer:(v,lab)=>`Beim letzten Mal: ${v} – ${lab}`, surveyPrevIntro:(d)=>`Dein letzter Check-up war am ${d}. Deine vorherigen Antworten siehst du zum Vergleich unter jeder Frage.`, markDone:"Erledigt!", markUndone:"Zurücksetzen", saving:"Wird gespeichert...", assignBtn:"Übung zuweisen", freq:"Dauer (Text)", freqPh:"z.B. täglich morgens", step1:"1. Patient", step2:"2. Übung auswählen", step3:"3. Dauer", step4:"4. Häufigkeit pro Woche", noCategoryEx:"Keine Übungen in dieser Kategorie.", cancel:"Abbrechen", delete:"Löschen", remove:"Entfernen", filterCategory:"Kategorie", filterRegion:"Zielregion", langLabel:"Sprache", tipsTitle:"Tipps & Wissen", tipsSub:"Wichtige Hinweise für das Training", tabTips:"Tipps", tabPause:"Pausen", tabKnowledge:"Wissen", knowledgeHeading:(n)=>`Wissenswertes für ${n}`, tabVerlauf:"Verlauf", verlaufHeading:(n)=>`${n}s Verlauf`, verlaufWeeksLabel:"Letzte 8 Wochen", verlaufSummary:(p)=>`In den letzten 8 Wochen wurden ${p}% der Übungen erledigt.`, verlaufNoData:"Hier erscheint der Verlauf, sobald die ersten Übungen abgehakt wurden.", tapWeekHint:"Woche antippen für Details", weekDetailCurrent:"Diese Woche im Detail", weekDetailFor:(d)=>`Woche vom ${d}`, pauseHero:"Pause ist Training!", pauseHeroText:"Pause ist der Zeitraum, in dem die eigentliche Leistungssteigerung stattfindet. Ohne ausreichende Pausen droht Überlastung statt Fortschritt.",
+  de: { saysThanks:(n)=>`${n} sagt Danke!`, calAgo:"vor 15 Wochen", calToday:"heute", calLegendDone:"Woche geschafft", calLegendCurrent:"diese Woche", logoutTitle:"Abmelden?", logoutText:"Du brauchst danach wieder deine Email und dein Passwort.", logoutConfirm:"Abmelden", keyPointsTitle:"Das Wichtigste", fbIntro:"Dein Feedback hilft dabei die App weiterzuentwickeln. Was funktioniert gut, was könnte besser sein?", fbPlaceholder:"Dein Feedback...", fbSend:"Feedback senden", delWarnTitle:"Achtung – diese Aktion ist unwiderruflich", delWarnText:"Dein Konto und alle damit verbundenen Daten werden dauerhaft gelöscht. Deine Therapiedaten bleiben bei deiner Therapeutin erhalten.", delWord:"LÖSCHEN", delConfirmLabel:(w)=>`Zur Bestätigung "${w}" eingeben`, delBusy:"Wird gelöscht...", delButton:"Konto unwiderruflich löschen", delError:(m)=>`Dein Konto kann nicht automatisch gelöscht werden. Bitte kontaktiere deine Therapeutin unter ${m} zur manuellen Löschung.`, pushIosFirst:"Bitte füge die App zuerst zum Home-Bildschirm hinzu (Safari → Teilen → Zum Home-Bildschirm). Danach öffne die App über das Home-Bildschirm-Icon und aktiviere die Erinnerungen erneut.", pushUnsupported:"Dein Browser unterstützt keine Push-Benachrichtigungen. Bitte nutze Safari auf iOS 16.4+ oder Chrome auf Android.", pushNotAllowed:"Benachrichtigungen wurden nicht erlaubt. Bitte erlaube sie und versuche es erneut.", pushEnableError:"Fehler beim Aktivieren: ", pwChanged:"Passwort geändert", appSub:"Tierphysiotherapie & Osteopathie", loadErrorTitle:"Verbindung gestört", loadErrorText:"Die App kann gerade keine Verbindung zur Praxis herstellen. Deine Daten sind sicher — bitte versuche es in ein paar Minuten erneut.", loadErrorRetry:"Erneut versuchen", saveErrorToast:"Das konnte nicht gespeichert werden. Bitte erneut versuchen.", loadPartial:"Einige Daten konnten nicht geladen werden.", loadStale:"Die Daten konnten nicht aktualisiert werden. Du siehst den letzten Stand.", notLoaded:"Konnte nicht geladen werden.", ticksMissing:"Die Haken sind noch nicht geladen. Bitte tippe oben auf „Erneut versuchen“.", previewTitle:(n)=>`Für ${n} speichern?`, previewTick:(n)=>`Du bist in der Vorschau. Die Änderung an den Haken wird wirklich bei ${n} gespeichert und erscheint im Verlauf.`, previewFeedback:(n)=>`Du bist in der Vorschau. Diese Rückmeldung wird wirklich bei ${n} gespeichert und erscheint im Verlauf.`, previewSurvey:(n)=>`Du bist in der Vorschau. Dieser Check-up wird wirklich bei ${n} gespeichert und erscheint im Verlauf.`, previewYes:"Ja, speichern", navOwner:"Home", navTherapist:"Praxis", navInfo:"Info", navProfile:"Profil", navAdmin:"Admin", progress:"Heutiger Fortschritt", exercisesDone:"Übungen abgeschlossen", allDone:(n)=>`Alle Übungen erledigt! ${n} sagt Danke!`, noPatient:"Noch kein Patient angelegt", noExercises:"Noch keine Übungen zugewiesen.", all:"Alle", selectPatient:"Patient auswählen...", noPatientSelected:"Bitte einen Patienten auswählen.", homeExercises:(n)=>`Heimübungen (${n})`, noExercisesYet:"Noch keine Übungen.", step:"Schritt für Schritt", description:"Beschreibung", watchVideo:"Video ansehen", phaseFrom:(d)=>`ab ${d}`, phaseEnded:"Phase beendet", surveyCardTitle:(n)=>`Kurzer Check-up für ${n}`, surveyCardText:"13 kurze Fragen zur Beweglichkeit — ca. 3 Minuten. Hilft deiner Praxis, den Verlauf objektiv zu beurteilen.", surveyStart:"Jetzt ausfüllen", surveyTitle:"Mobilitäts-Check", surveyIntro:"Denke an die letzten 2 Wochen. 0 = gar nicht, 4 = sehr stark.", surveySubmit:"Absenden", surveyThanks:"Danke! Check-up gespeichert.", surveyProgress:(a,b)=>`${a} von ${b} beantwortet`, surveyPrevAnswer:(v,lab)=>`Beim letzten Mal: ${v} – ${lab}`, surveyPrevIntro:(d)=>`Dein letzter Check-up war am ${d}. Deine vorherigen Antworten siehst du zum Vergleich unter jeder Frage.`, markDone:"Erledigt!", markUndone:"Zurücksetzen", saving:"Wird gespeichert...", assignBtn:"Übung zuweisen", freq:"Dauer (Text)", freqPh:"z.B. täglich morgens", step1:"1. Patient", step2:"2. Übung auswählen", step3:"3. Dauer", step4:"4. Häufigkeit pro Woche", noCategoryEx:"Keine Übungen in dieser Kategorie.", cancel:"Abbrechen", delete:"Löschen", remove:"Entfernen", filterCategory:"Kategorie", filterRegion:"Zielregion", langLabel:"Sprache", tipsTitle:"Tipps & Wissen", tipsSub:"Wichtige Hinweise für das Training", tabTips:"Tipps", tabPause:"Pausen", tabKnowledge:"Wissen", knowledgeHeading:(n)=>`Wissenswertes für ${n}`, tabVerlauf:"Verlauf", verlaufHeading:(n)=>`${n}s Verlauf`, verlaufWeeksLabel:"Letzte 8 Wochen", verlaufSummary:(p)=>`In den letzten 8 Wochen wurden ${p}% der Übungen erledigt.`, verlaufNoData:"Hier erscheint der Verlauf, sobald die ersten Übungen abgehakt wurden.", tapWeekHint:"Woche antippen für Details", weekDetailCurrent:"Diese Woche im Detail", weekDetailFor:(d)=>`Woche vom ${d}`, pauseHero:"Pause ist Training!", pauseHeroText:"Pause ist der Zeitraum, in dem die eigentliche Leistungssteigerung stattfindet. Ohne ausreichende Pausen droht Überlastung statt Fortschritt.",
     plans:"Behandlungspläne", noPlans:"Noch keine Behandlungspläne erstellt.", noTemplates:"Noch keine Übungsvorlagen erstellt.", newExercise:"Neue Übung erstellen", editExercise:"Übung bearbeiten", addExercise:"Übung hinzufügen", printPlan:"Übungsplan drucken", searchPatient:"Patient suchen & auswählen", unknownExercise:"Unbekannte Übung", reminderActive:"Täglich aktiv — nur bei offenen Übungen", reminderInactive:"Erinnert dich täglich an deine Übungen", deleteAccount:"Konto löschen", deleteAccountConfirm:"Konto unwiderruflich löschen", deleting:"Wird gelöscht...", deleteWord:"LÖSCHEN", pwSecurityHint:"Aus Sicherheitsgründen bitte ein eigenes Passwort vergeben.", changePw:"Bitte Passwort ändern", feedbackPlaceholder:"Dein Feedback...", feedbackTitle:"Feedback geben", feedbackSub:"Dein Feedback hilft dabei die App weiterzuentwickeln.", feedbackSend:"Feedback senden", deleteAccountWarningTitle:"Achtung – diese Aktion ist unwiderruflich", deleteAccountWarningText:"Dein Konto und alle damit verbundenen Daten werden dauerhaft gelöscht. Deine Therapiedaten bleiben bei deiner Therapeutin erhalten.", deleteConfirmLabel:(word)=>`Zur Bestätigung "${word}" eingeben`,
     alertPwMin:"Passwort muss mindestens 6 Zeichen haben.", alertAddHomescreen:"Bitte füge die App zuerst zum Home-Bildschirm hinzu (Safari → Teilen → Zum Home-Bildschirm). Danach öffne die App über das Home-Bildschirm-Icon und aktiviere die Erinnerungen erneut.", alertNoPush:"Dein Browser unterstützt keine Push-Benachrichtigungen. Bitte nutze Safari auf iOS 16.4+ oder Chrome auf Android.", alertPushBlocked:"Benachrichtigungen sind blockiert. Bitte erlaube sie in den Geräte-Einstellungen (Android: Apps → FitFunDog → Benachrichtigungen | iPhone: Einstellungen → Mitteilungen → FitFunDog).", alertDeleteFail:"Dein Konto kann nicht automatisch gelöscht werden. Bitte kontaktiere deine Therapeutin unter info@fit-fun-dog.de zur manuellen Löschung.",
     noAccount:"Kein Konto? Bitte wende dich an deine Therapeutin.", forgotPw:"Passwort vergessen?", resetSent:"Reset-Email gesendet – bitte Postfach prüfen.", adminTitle:"Admin", adminSub:"Einstellungen & App-Verwaltung", legalTitle:"Rechtliches", feedbackAppTitle:"Feedback zur App", feedbackAppSub:"Direkt an die Entwicklerin senden.",
@@ -598,7 +607,7 @@ const T = {
     categories:["Regeneration","Balance","Kräftigung","Koordination","Mobilisation"],
     targetRegions:["Ganzer Körper","Hinterhand","Vorderhand","Rumpf","Vorderpfoten","Rücken"],
     difficulties:["Leicht","Mittel","Schwer"] },
-  en: { saysThanks:(n)=>`${n} says thank you!`, calAgo:"15 weeks ago", calToday:"today", calLegendDone:"week completed", calLegendCurrent:"this week", logoutTitle:"Log out?", logoutText:"You will need your email and password to log in again.", logoutConfirm:"Log out", keyPointsTitle:"Key points", fbIntro:"Your feedback helps to improve the app. What works well, what could be better?", fbPlaceholder:"Your feedback...", fbSend:"Send feedback", delWarnTitle:"Warning – this cannot be undone", delWarnText:"Your account and all data linked to it will be permanently deleted. Your therapy records remain with your therapist.", delWord:"DELETE", delConfirmLabel:(w)=>`Type "${w}" to confirm`, delBusy:"Deleting...", delButton:"Delete account permanently", delError:(m)=>`Your account cannot be deleted automatically. Please contact your therapist at ${m} to have it deleted manually.`, pushIosFirst:"Please add the app to your home screen first (Safari → Share → Add to Home Screen). Then open the app from the home screen icon and enable reminders again.", pushUnsupported:"Your browser does not support push notifications. Please use Safari on iOS 16.4+ or Chrome on Android.", pushNotAllowed:"Notifications were not allowed. Please allow them and try again.", pushEnableError:"Could not enable reminders: ", pwChanged:"Password changed", appSub:"Animal Physiotherapy & Osteopathy", loadErrorTitle:"Connection problem", loadErrorText:"The app can't connect to the practice right now. Your data is safe — please try again in a few minutes.", loadErrorRetry:"Try again", saveErrorToast:"That could not be saved. Please try again.", loadErrorToast:"Data could not be refreshed. Please try again later.", navOwner:"Home", navTherapist:"Practice", navInfo:"Info", navProfile:"Profile", navAdmin:"Admin", progress:"Today's Progress", exercisesDone:"exercises completed", allDone:(n)=>`All done! ${n} says Thank you!`, noPatient:"No patient added yet", noExercises:"No exercises assigned yet.", all:"All", selectPatient:"Select patient...", noPatientSelected:"Please select a patient.", homeExercises:(n)=>`Home exercises (${n})`, noExercisesYet:"No exercises yet.", step:"Step by Step", description:"Description", watchVideo:"Watch video", phaseFrom:(d)=>`from ${d}`, phaseEnded:"Phase ended", surveyCardTitle:(n)=>`Quick check-up for ${n}`, surveyCardText:"13 short questions about mobility — approx. 3 minutes. Helps your practice track progress objectively.", surveyStart:"Start now", surveyTitle:"Mobility Check", surveyIntro:"Think about the last 2 weeks. 0 = not at all, 4 = very severe.", surveySubmit:"Submit", surveyThanks:"Thanks! Check-up saved.", surveyProgress:(a,b)=>`${a} of ${b} answered`, surveyPrevAnswer:(v,lab)=>`Last time: ${v} – ${lab}`, surveyPrevIntro:(d)=>`Your last check-up was on ${d}. Your previous answers are shown under each question for comparison.`, markDone:"Done!", markUndone:"Reset", saving:"Saving...", assignBtn:"Assign Exercise", freq:"Duration (text)", freqPh:"e.g. daily in the morning", step1:"1. Patient", step2:"2. Select exercise", step3:"3. Duration", step4:"4. Frequency per week", noCategoryEx:"No exercises in this category.", cancel:"Cancel", delete:"Delete", remove:"Remove", filterCategory:"Category", filterRegion:"Target Region", langLabel:"Language", tipsTitle:"Tips & Knowledge", tipsSub:"Important notes for training", tabTips:"Tips", tabPause:"Rest", tabKnowledge:"Knowledge", knowledgeHeading:(n)=>`Worth knowing for ${n}`, tabVerlauf:"History", verlaufHeading:(n)=>`${n}'s History`, verlaufWeeksLabel:"Last 8 weeks", verlaufSummary:(p)=>`${p}% of exercises were completed over the last 8 weeks.`, verlaufNoData:"History will appear here once the first exercises are checked off.", tapWeekHint:"Tap a week for details", weekDetailCurrent:"This week in detail", weekDetailFor:(d)=>`Week of ${d}`, pauseHero:"Rest is Training!", pauseHeroText:"Rest is the period where actual performance improvement happens. Without sufficient rest, overtraining replaces progress.",
+  en: { saysThanks:(n)=>`${n} says thank you!`, calAgo:"15 weeks ago", calToday:"today", calLegendDone:"week completed", calLegendCurrent:"this week", logoutTitle:"Log out?", logoutText:"You will need your email and password to log in again.", logoutConfirm:"Log out", keyPointsTitle:"Key points", fbIntro:"Your feedback helps to improve the app. What works well, what could be better?", fbPlaceholder:"Your feedback...", fbSend:"Send feedback", delWarnTitle:"Warning – this cannot be undone", delWarnText:"Your account and all data linked to it will be permanently deleted. Your therapy records remain with your therapist.", delWord:"DELETE", delConfirmLabel:(w)=>`Type "${w}" to confirm`, delBusy:"Deleting...", delButton:"Delete account permanently", delError:(m)=>`Your account cannot be deleted automatically. Please contact your therapist at ${m} to have it deleted manually.`, pushIosFirst:"Please add the app to your home screen first (Safari → Share → Add to Home Screen). Then open the app from the home screen icon and enable reminders again.", pushUnsupported:"Your browser does not support push notifications. Please use Safari on iOS 16.4+ or Chrome on Android.", pushNotAllowed:"Notifications were not allowed. Please allow them and try again.", pushEnableError:"Could not enable reminders: ", pwChanged:"Password changed", appSub:"Animal Physiotherapy & Osteopathy", loadErrorTitle:"Connection problem", loadErrorText:"The app can't connect to the practice right now. Your data is safe — please try again in a few minutes.", loadErrorRetry:"Try again", saveErrorToast:"That could not be saved. Please try again.", loadPartial:"Some data could not be loaded.", loadStale:"The data could not be refreshed. You are seeing the last version.", notLoaded:"Could not be loaded.", ticksMissing:"The ticks have not been loaded yet. Please tap “Try again” at the top.", previewTitle:(n)=>`Save for ${n}?`, previewTick:(n)=>`You are in the preview. This change to the ticks will really be saved for ${n} and will appear in the history.`, previewFeedback:(n)=>`You are in the preview. This report will really be saved for ${n} and will appear in the history.`, previewSurvey:(n)=>`You are in the preview. This check-up will really be saved for ${n} and will appear in the history.`, previewYes:"Yes, save", navOwner:"Home", navTherapist:"Practice", navInfo:"Info", navProfile:"Profile", navAdmin:"Admin", progress:"Today's Progress", exercisesDone:"exercises completed", allDone:(n)=>`All done! ${n} says Thank you!`, noPatient:"No patient added yet", noExercises:"No exercises assigned yet.", all:"All", selectPatient:"Select patient...", noPatientSelected:"Please select a patient.", homeExercises:(n)=>`Home exercises (${n})`, noExercisesYet:"No exercises yet.", step:"Step by Step", description:"Description", watchVideo:"Watch video", phaseFrom:(d)=>`from ${d}`, phaseEnded:"Phase ended", surveyCardTitle:(n)=>`Quick check-up for ${n}`, surveyCardText:"13 short questions about mobility — approx. 3 minutes. Helps your practice track progress objectively.", surveyStart:"Start now", surveyTitle:"Mobility Check", surveyIntro:"Think about the last 2 weeks. 0 = not at all, 4 = very severe.", surveySubmit:"Submit", surveyThanks:"Thanks! Check-up saved.", surveyProgress:(a,b)=>`${a} of ${b} answered`, surveyPrevAnswer:(v,lab)=>`Last time: ${v} – ${lab}`, surveyPrevIntro:(d)=>`Your last check-up was on ${d}. Your previous answers are shown under each question for comparison.`, markDone:"Done!", markUndone:"Reset", saving:"Saving...", assignBtn:"Assign Exercise", freq:"Duration (text)", freqPh:"e.g. daily in the morning", step1:"1. Patient", step2:"2. Select exercise", step3:"3. Duration", step4:"4. Frequency per week", noCategoryEx:"No exercises in this category.", cancel:"Cancel", delete:"Delete", remove:"Remove", filterCategory:"Category", filterRegion:"Target Region", langLabel:"Language", tipsTitle:"Tips & Knowledge", tipsSub:"Important notes for training", tabTips:"Tips", tabPause:"Rest", tabKnowledge:"Knowledge", knowledgeHeading:(n)=>`Worth knowing for ${n}`, tabVerlauf:"History", verlaufHeading:(n)=>`${n}'s History`, verlaufWeeksLabel:"Last 8 weeks", verlaufSummary:(p)=>`${p}% of exercises were completed over the last 8 weeks.`, verlaufNoData:"History will appear here once the first exercises are checked off.", tapWeekHint:"Tap a week for details", weekDetailCurrent:"This week in detail", weekDetailFor:(d)=>`Week of ${d}`, pauseHero:"Rest is Training!", pauseHeroText:"Rest is the period where actual performance improvement happens. Without sufficient rest, overtraining replaces progress.",
     plans:"Treatment Plans", noPlans:"No treatment plans created yet.", noTemplates:"No exercise templates created yet.", newExercise:"New exercise", editExercise:"Edit exercise", addExercise:"Add exercise", printPlan:"Print plan", searchPatient:"Search & select patient", unknownExercise:"Unknown exercise", reminderActive:"Active daily — only when exercises are open", reminderInactive:"Reminds you daily of your exercises", deleteAccount:"Delete account", deleteAccountConfirm:"Permanently delete account", deleting:"Deleting...", deleteWord:"DELETE", pwSecurityHint:"For security reasons please set your own password.", changePw:"Please change password", feedbackPlaceholder:"Your feedback...", feedbackTitle:"Give feedback", feedbackSub:"Your feedback helps improve the app.", feedbackSend:"Send feedback", deleteAccountWarningTitle:"Warning – this action is irreversible", deleteAccountWarningText:"Your account and all associated data will be permanently deleted. Your therapy data will remain with your therapist.", deleteConfirmLabel:(word)=>`Type "${word}" to confirm`,
     alertPwMin:"Password must be at least 6 characters.", alertAddHomescreen:"Please add the app to your home screen first (Safari → Share → Add to Home Screen). Then open the app via the home screen icon and activate reminders again.", alertNoPush:"Your browser does not support push notifications. Please use Safari on iOS 16.4+ or Chrome on Android.", alertPushBlocked:"Notifications are blocked. Please allow them in your device settings (Android: Apps → FitFunDog → Notifications | iPhone: Settings → Notifications → FitFunDog).", alertDeleteFail:"Your account cannot be deleted automatically. Please contact your therapist at info@fit-fun-dog.de for manual deletion.",
     noAccount:"No account? Please contact your therapist.", forgotPw:"Forgot password?", resetSent:"Reset email sent – please check your inbox.", adminTitle:"Admin", adminSub:"Settings & App management", legalTitle:"Legal", feedbackAppTitle:"App feedback", feedbackAppSub:"Send directly to the developer.",
@@ -612,7 +621,7 @@ const T = {
     categories:["Regeneration","Balance","Strengthening","Coordination","Mobilisation"],
     targetRegions:["Whole body","Hindquarters","Forequarters","Core","Front paws","Back"],
     difficulties:["Easy","Medium","Hard"] },
-  es: { saysThanks:(n)=>`¡${n} te da las gracias!`, calAgo:"hace 15 semanas", calToday:"hoy", calLegendDone:"semana completada", calLegendCurrent:"esta semana", logoutTitle:"¿Cerrar sesión?", logoutText:"Después necesitarás de nuevo tu email y tu contraseña.", logoutConfirm:"Cerrar sesión", keyPointsTitle:"Lo más importante", fbIntro:"Tu opinión ayuda a mejorar la app. ¿Qué funciona bien y qué podría ser mejor?", fbPlaceholder:"Tu opinión...", fbSend:"Enviar opinión", delWarnTitle:"Atención: esta acción no se puede deshacer", delWarnText:"Tu cuenta y todos los datos vinculados se eliminarán de forma permanente. Los datos de la terapia se conservan en tu clínica.", delWord:"BORRAR", delConfirmLabel:(w)=>`Escribe "${w}" para confirmar`, delBusy:"Eliminando...", delButton:"Eliminar cuenta definitivamente", delError:(m)=>`Tu cuenta no se puede eliminar automáticamente. Ponte en contacto con tu terapeuta en ${m} para eliminarla manualmente.`, pushIosFirst:"Primero añade la app a la pantalla de inicio (Safari → Compartir → Añadir a pantalla de inicio). Después abre la app desde ese icono y vuelve a activar los recordatorios.", pushUnsupported:"Tu navegador no admite notificaciones push. Usa Safari en iOS 16.4+ o Chrome en Android.", pushNotAllowed:"No se permitieron las notificaciones. Permítelas e inténtalo de nuevo.", pushEnableError:"No se pudieron activar: ", pwChanged:"Contraseña cambiada", appSub:"Fisioterapia & Osteopatía Animal", loadErrorTitle:"Problema de conexión", loadErrorText:"La app no puede conectarse con la clínica en este momento. Tus datos están seguros — inténtalo de nuevo en unos minutos.", loadErrorRetry:"Reintentar", saveErrorToast:"No se pudo guardar. Inténtalo de nuevo.", loadErrorToast:"No se pudieron actualizar los datos. Inténtalo más tarde.", navOwner:"Home", navTherapist:"Clínica", navInfo:"Info", navProfile:"Perfil", navAdmin:"Admin", progress:"Progreso de hoy", exercisesDone:"ejercicios completados", allDone:(n)=>`¡Todo listo! ${n} dice ¡Gracias!`, noPatient:"Aún no hay paciente", noExercises:"Aún no hay ejercicios.", all:"Todos", selectPatient:"Seleccionar paciente...", noPatientSelected:"Por favor selecciona un paciente.", homeExercises:(n)=>`Ejercicios en casa (${n})`, noExercisesYet:"Aún no hay ejercicios.", step:"Paso a Paso", description:"Descripción", watchVideo:"Ver video", phaseFrom:(d)=>`desde ${d}`, phaseEnded:"Fase finalizada", surveyCardTitle:(n)=>`Chequeo rápido para ${n}`, surveyCardText:"13 preguntas breves sobre movilidad — aprox. 3 minutos. Ayuda a tu clínica a evaluar el progreso objetivamente.", surveyStart:"Empezar", surveyTitle:"Chequeo de movilidad", surveyIntro:"Piensa en las últimas 2 semanas. 0 = nada, 4 = muy fuerte.", surveySubmit:"Enviar", surveyThanks:"¡Gracias! Chequeo guardado.", surveyProgress:(a,b)=>`${a} de ${b} respondidas`, surveyPrevAnswer:(v,lab)=>`La última vez: ${v} – ${lab}`, surveyPrevIntro:(d)=>`Tu último chequeo fue el ${d}. Tus respuestas anteriores se muestran bajo cada pregunta para comparar.`, markDone:"¡Hecho!", markUndone:"Resetear", saving:"Guardando...", assignBtn:"Asignar ejercicio", freq:"Duración (texto)", freqPh:"ej. diario por la mañana", step1:"1. Paciente", step2:"2. Seleccionar ejercicio", step3:"3. Duración", step4:"4. Frecuencia por semana", noCategoryEx:"No hay ejercicios en esta categoría.", cancel:"Cancelar", delete:"Eliminar", remove:"Quitar", filterCategory:"Categoría", filterRegion:"Región", langLabel:"Idioma", tipsTitle:"Consejos", tipsSub:"Notas importantes para el entrenamiento", tabTips:"Consejos", tabPause:"Descanso", tabKnowledge:"Saber", knowledgeHeading:(n)=>`Información para ${n}`, tabVerlauf:"Historial", verlaufHeading:(n)=>`Historial de ${n}`, verlaufWeeksLabel:"Últimas 8 semanas", verlaufSummary:(p)=>`En las últimas 8 semanas se completó el ${p}% de los ejercicios.`, verlaufNoData:"El historial aparecerá aquí en cuanto se marquen los primeros ejercicios.", tapWeekHint:"Toca una semana para ver detalles", weekDetailCurrent:"Esta semana en detalle", weekDetailFor:(d)=>`Semana del ${d}`, pauseHero:"¡El descanso es entrenamiento!", pauseHeroText:"El descanso es el periodo donde ocurre la mejora real del rendimiento. Sin descanso suficiente, el sobreentrenamiento reemplaza al progreso.",
+  es: { saysThanks:(n)=>`¡${n} te da las gracias!`, calAgo:"hace 15 semanas", calToday:"hoy", calLegendDone:"semana completada", calLegendCurrent:"esta semana", logoutTitle:"¿Cerrar sesión?", logoutText:"Después necesitarás de nuevo tu email y tu contraseña.", logoutConfirm:"Cerrar sesión", keyPointsTitle:"Lo más importante", fbIntro:"Tu opinión ayuda a mejorar la app. ¿Qué funciona bien y qué podría ser mejor?", fbPlaceholder:"Tu opinión...", fbSend:"Enviar opinión", delWarnTitle:"Atención: esta acción no se puede deshacer", delWarnText:"Tu cuenta y todos los datos vinculados se eliminarán de forma permanente. Los datos de la terapia se conservan en tu clínica.", delWord:"BORRAR", delConfirmLabel:(w)=>`Escribe "${w}" para confirmar`, delBusy:"Eliminando...", delButton:"Eliminar cuenta definitivamente", delError:(m)=>`Tu cuenta no se puede eliminar automáticamente. Ponte en contacto con tu terapeuta en ${m} para eliminarla manualmente.`, pushIosFirst:"Primero añade la app a la pantalla de inicio (Safari → Compartir → Añadir a pantalla de inicio). Después abre la app desde ese icono y vuelve a activar los recordatorios.", pushUnsupported:"Tu navegador no admite notificaciones push. Usa Safari en iOS 16.4+ o Chrome en Android.", pushNotAllowed:"No se permitieron las notificaciones. Permítelas e inténtalo de nuevo.", pushEnableError:"No se pudieron activar: ", pwChanged:"Contraseña cambiada", appSub:"Fisioterapia & Osteopatía Animal", loadErrorTitle:"Problema de conexión", loadErrorText:"La app no puede conectarse con la clínica en este momento. Tus datos están seguros — inténtalo de nuevo en unos minutos.", loadErrorRetry:"Reintentar", saveErrorToast:"No se pudo guardar. Inténtalo de nuevo.", loadPartial:"Algunos datos no se pudieron cargar.", loadStale:"No se pudieron actualizar los datos. Estás viendo la última versión.", notLoaded:"No se pudo cargar.", ticksMissing:"Las marcas aún no se han cargado. Toca «Reintentar» arriba.", previewTitle:(n)=>`¿Guardar para ${n}?`, previewTick:(n)=>`Estás en la vista previa. El cambio en las marcas se guardará de verdad para ${n} y aparecerá en el historial.`, previewFeedback:(n)=>`Estás en la vista previa. Este aviso se guardará de verdad para ${n} y aparecerá en el historial.`, previewSurvey:(n)=>`Estás en la vista previa. Este chequeo se guardará de verdad para ${n} y aparecerá en el historial.`, previewYes:"Sí, guardar", navOwner:"Home", navTherapist:"Clínica", navInfo:"Info", navProfile:"Perfil", navAdmin:"Admin", progress:"Progreso de hoy", exercisesDone:"ejercicios completados", allDone:(n)=>`¡Todo listo! ${n} dice ¡Gracias!`, noPatient:"Aún no hay paciente", noExercises:"Aún no hay ejercicios.", all:"Todos", selectPatient:"Seleccionar paciente...", noPatientSelected:"Por favor selecciona un paciente.", homeExercises:(n)=>`Ejercicios en casa (${n})`, noExercisesYet:"Aún no hay ejercicios.", step:"Paso a Paso", description:"Descripción", watchVideo:"Ver video", phaseFrom:(d)=>`desde ${d}`, phaseEnded:"Fase finalizada", surveyCardTitle:(n)=>`Chequeo rápido para ${n}`, surveyCardText:"13 preguntas breves sobre movilidad — aprox. 3 minutos. Ayuda a tu clínica a evaluar el progreso objetivamente.", surveyStart:"Empezar", surveyTitle:"Chequeo de movilidad", surveyIntro:"Piensa en las últimas 2 semanas. 0 = nada, 4 = muy fuerte.", surveySubmit:"Enviar", surveyThanks:"¡Gracias! Chequeo guardado.", surveyProgress:(a,b)=>`${a} de ${b} respondidas`, surveyPrevAnswer:(v,lab)=>`La última vez: ${v} – ${lab}`, surveyPrevIntro:(d)=>`Tu último chequeo fue el ${d}. Tus respuestas anteriores se muestran bajo cada pregunta para comparar.`, markDone:"¡Hecho!", markUndone:"Resetear", saving:"Guardando...", assignBtn:"Asignar ejercicio", freq:"Duración (texto)", freqPh:"ej. diario por la mañana", step1:"1. Paciente", step2:"2. Seleccionar ejercicio", step3:"3. Duración", step4:"4. Frecuencia por semana", noCategoryEx:"No hay ejercicios en esta categoría.", cancel:"Cancelar", delete:"Eliminar", remove:"Quitar", filterCategory:"Categoría", filterRegion:"Región", langLabel:"Idioma", tipsTitle:"Consejos", tipsSub:"Notas importantes para el entrenamiento", tabTips:"Consejos", tabPause:"Descanso", tabKnowledge:"Saber", knowledgeHeading:(n)=>`Información para ${n}`, tabVerlauf:"Historial", verlaufHeading:(n)=>`Historial de ${n}`, verlaufWeeksLabel:"Últimas 8 semanas", verlaufSummary:(p)=>`En las últimas 8 semanas se completó el ${p}% de los ejercicios.`, verlaufNoData:"El historial aparecerá aquí en cuanto se marquen los primeros ejercicios.", tapWeekHint:"Toca una semana para ver detalles", weekDetailCurrent:"Esta semana en detalle", weekDetailFor:(d)=>`Semana del ${d}`, pauseHero:"¡El descanso es entrenamiento!", pauseHeroText:"El descanso es el periodo donde ocurre la mejora real del rendimiento. Sin descanso suficiente, el sobreentrenamiento reemplaza al progreso.",
     plans:"Planes de tratamiento", noPlans:"Aún no hay planes de tratamiento.", noTemplates:"Aún no hay plantillas de ejercicios.", newExercise:"Nuevo ejercicio", editExercise:"Editar ejercicio", addExercise:"Añadir ejercicio", printPlan:"Imprimir plan", searchPatient:"Buscar y seleccionar paciente", unknownExercise:"Ejercicio desconocido", reminderActive:"Activo diariamente — solo si hay ejercicios pendientes", reminderInactive:"Te recuerda tus ejercicios cada día", deleteAccount:"Eliminar cuenta", deleteAccountConfirm:"Eliminar cuenta permanentemente", deleting:"Eliminando...", deleteWord:"ELIMINAR", pwSecurityHint:"Por seguridad, establece tu propia contraseña.", changePw:"Por favor cambia la contraseña", feedbackPlaceholder:"Tu comentario...", feedbackTitle:"Dar feedback", feedbackSub:"Tu feedback ayuda a mejorar la app.", feedbackSend:"Enviar feedback", deleteAccountWarningTitle:"Atención – esta acción es irreversible", deleteAccountWarningText:"Tu cuenta y todos los datos asociados serán eliminados permanentemente. Tus datos de terapia permanecerán con tu terapeuta.", deleteConfirmLabel:(word)=>`Escribe "${word}" para confirmar`,
     alertPwMin:"La contraseña debe tener al menos 6 caracteres.", alertAddHomescreen:"Por favor añade primero la app a tu pantalla de inicio (Safari → Compartir → Añadir a pantalla de inicio). Luego abre la app desde el icono y activa los recordatorios.", alertNoPush:"Tu navegador no admite notificaciones push. Usa Safari en iOS 16.4+ o Chrome en Android.", alertPushBlocked:"Las notificaciones están bloqueadas. Actívalas en los ajustes del dispositivo (Android: Apps → FitFunDog → Notificaciones | iPhone: Ajustes → Notificaciones → FitFunDog).", alertDeleteFail:"Tu cuenta no puede eliminarse automáticamente. Contacta a tu terapeuta en info@fit-fun-dog.de para la eliminación manual.",
     noAccount:"¿Sin cuenta? Contacta a tu terapeuta.", forgotPw:"¿Olvidaste tu contraseña?", resetSent:"Email enviado – revisa tu bandeja de entrada.", adminTitle:"Admin", adminSub:"Ajustes y gestión de la app", legalTitle:"Legal", feedbackAppTitle:"Feedback de la app", feedbackAppSub:"Enviar directamente a la desarrolladora.",
@@ -884,6 +893,19 @@ export default function App() {
 
   const [isAdmin,setIsAdmin]=useState(false);
   const initialLoadDone=useRef(false);
+  // Laden (seit 110)
+  const loadedFor=useRef(null); // Konto, dessen Daten geladen sind oder gerade geladen werden
+  const lastLoad=useRef(0);
+  const loadedKeys=useRef(new Set()); // Nebenabfragen, die schon einmal geklappt haben
+  const [loadIssue,setLoadIssue]=useState({missing:[],stale:false}); // missing = noch nie geladen, stale = nur der letzte Stand
+  const lacks=(key)=>loadIssue.missing.includes(key);
+  const [newsFailed,setNewsFailed]=useState(false);
+  const [retrying,setRetrying]=useState(false);
+  // Zuletzt geladener Stand der Admin-Formulare: Weicht die Eingabe davon ab, ist sie ungespeichert und bleibt beim Aktualisieren stehen
+  const snap=useRef({practice:"",mail:{}});
+  const practiceRef=useRef(null);
+  const mailRef=useRef(null);
+  const [previewAsk,setPreviewAsk]=useState(null); // Rückfrage, bevor die Admin-Vorschau etwas für den Patienten speichert (seit 110)
 
   const [view,setView]=useState("owner");
   const [practiceTab,setPracticeTab]=useState("patients");
@@ -935,7 +957,7 @@ export default function App() {
   const toastIdRef=useRef(0);
   const showToast=(type,message)=>{
     const id=++toastIdRef.current;
-    setToasts(prev=>[...prev,{id,type,message}]);
+    setToasts(prev=>type==="error"&&prev.some(t2=>t2.type===type&&t2.message===message)?prev:[...prev,{id,type,message}]); // gleiche Fehlermeldung nur einmal
     if(type==="success")setTimeout(()=>setToasts(prev=>prev.filter(t2=>t2.id!==id)),3000);
   };
   const dismissToast=(id)=>setToasts(prev=>prev.filter(t2=>t2.id!==id));
@@ -966,6 +988,7 @@ export default function App() {
   const [planAssignDone,setPlanAssignDone]=useState(null); // {patient, plan} nach erfolgreicher Zuweisung
   const [mailTemplates,setMailTemplates]=useState(EMPTY_MAIL_TEMPLATES); // je Sprache (seit 090)
   const [mailTplLang,setMailTplLang]=useState("de");
+  useEffect(()=>{practiceRef.current=practice;mailRef.current=mailTemplates;},[practice,mailTemplates]);
 
   const [mailTemplateSaving,setMailTemplateSaving]=useState(false);
   const [mailTemplateLoaded,setMailTemplateLoaded]=useState(false);
@@ -1021,7 +1044,7 @@ export default function App() {
   // Behebt iOS-WebKit-Bug: Caret wird in position:fixed-Sheets versetzt
   // (unterhalb des Eingabefelds) gerendert, wenn die Seite dahinter
   // gescrollt ist bzw. die Tastatur den Viewport verschiebt.
-  const anySheetOpen=!!(sheet||selectedExercise||viewTemplateData||planAssignDone||viewFeedbackEx||feedbackSheet||showAppFeedback||showDeleteAccount||historyPatient||surveySheet||selectedSheet||editSheetData||confirmLogout);
+  const anySheetOpen=!!(sheet||selectedExercise||viewTemplateData||planAssignDone||viewFeedbackEx||feedbackSheet||showAppFeedback||showDeleteAccount||historyPatient||surveySheet||selectedSheet||editSheetData||confirmLogout||newsOpen||previewAsk);
   useEffect(()=>{
     if(!anySheetOpen)return;
     const y=window.scrollY;
@@ -1033,17 +1056,56 @@ export default function App() {
     };
   },[anySheetOpen]);
 
-  // ── Handle Android back button – close sheet/exercise instead of app ──
-  useEffect(()=>{
-    const handleBack=(e)=>{
-      if(selectedExercise){e.preventDefault();setSelectedExercise(null);return;}
-      if(sheet){e.preventDefault();closeSheet();return;}
-    };
-    window.addEventListener("popstate",handleBack);
-    // Push a state so back button has something to pop
-    if(selectedExercise||sheet) window.history.pushState({modal:true},"");
-    return()=>window.removeEventListener("popstate",handleBack);
-  },[selectedExercise,sheet]);
+  // ── Zurück-Taste schließt das oberste Fenster statt der App (seit 110 für alle Fenster, siehe backButton.js) ──
+  // Neue Fenster hier eintragen. Pfeilfunktionen, weil closeSheet erst weiter unten steht.
+  useBackLayer(selectedExercise,()=>setSelectedExercise(null));
+  useBackLayer(sheet||editSheetData,()=>{if(sheet==="nextSteps")setNextStepsPid(null);closeSheet();});
+  useBackLayer(viewTemplateData,()=>closeTemplateView());
+  useBackLayer(newsOpen,()=>closeNews());
+  useBackLayer(selectedSheet,()=>setSelectedSheet(null));
+  useBackLayer(surveySheet,()=>setSurveySheet(false));
+  useBackLayer(planAssignDone,()=>{setPlanAssignDone(null);closeSheet();});
+  useBackLayer(viewFeedbackEx,()=>setViewFeedbackEx(null));
+  useBackLayer(feedbackSheet,()=>closeFeedback());
+  useBackLayer(historyPatient,()=>closeHistory());
+  useBackLayer(showAppFeedback,()=>setShowAppFeedback(false));
+  useBackLayer(confirmLogout,()=>setConfirmLogout(false));
+  useBackLayer(showDeleteAccount,()=>setShowDeleteAccount(false));
+  useBackLayer(previewAsk,()=>setPreviewAsk(null));
+
+  // Bereich für das Fehlerprotokoll (seit 110): nur wo etwas passiert ist, keine Daten.
+  // Bewusst beim Rendern statt im Effekt, sonst stünde bei einem Anzeigefehler noch der vorige Bereich drin.
+  setErrorContext({role:!session?"gast":isAdmin?"admin":"besitzer",area:[
+    isRecoveryMode?"Passwort":!session?"Login":view==="therapist"?(befundPatient?"Befundung":"Praxis/"+practiceTab):view==="admin"?"Admin/"+(adminSection||"-"):view==="info"?"Info/"+infoTab:view==="profile"?"Profil":isAdmin?"Vorschau":"Home",
+    sheet||(editSheetData&&"editSheet"),selectedExercise&&"Übung",viewTemplateData&&"Vorlage",selectedSheet&&"Merkblatt",surveySheet&&"Check-up",feedbackSheet&&"Rückmeldung",viewFeedbackEx&&"Feedback",historyPatient&&"Verlauf",newsOpen&&"Neuigkeiten",previewAsk&&"Rückfrage"
+  ].filter(Boolean).join(" > ").slice(0,60)});
+
+  const applyPractice=(ps)=>{
+    setPractice(ps);
+    practiceRef.current=ps;snap.current.practice=JSON.stringify(ps);
+    applyColors(ps.color_brand||BRAND); // Farben global setzen (für Komponenten außerhalb von App)
+    difficultyColor=getDifficultyColor();
+  };
+
+  // Abmelden oder anderes Konto auf demselben Gerät: nichts vom vorigen Konto darf stehen bleiben, auch kein offenes Fenster (seit 110)
+  const clearUserData=()=>{
+    loadedFor.current=null;lastLoad.current=0;loadedKeys.current=new Set();initialLoadDone.current=false;
+    if(snap.current.practice)applyPractice(JSON.parse(snap.current.practice)); // ungespeicherte Einstellungen verwerfen
+    snap.current.mail={};
+    closePrintView();closeSheet();closeNews();closeFeedback();closeHistory();
+    setSelectedExercise(null);setViewTemplateData(null);setSelectedSheet(null);setSurveySheet(false);setSurveyAnswers({});setViewFeedbackEx(null);
+    setShowAppFeedback(false);setShowDeleteAccount(false);setConfirmLogout(false);setPreviewAsk(null);
+    setPlanAssignDone(null);setPlanAssignPatient(null);setPlanAssignState(null);setEduAssignPatient(null);setBefundPatient(null);setNextStepsPid(null);
+    setPatients([]);setExercises([]);setDoneLogs([]);setHistoryLogs([]);setFeedbacks([]);setSurveys([]);setUserEmails([]);setBefundPatientIds(new Set());
+    setTemplates([]);setPlanTemplates([]);setPlanTemplateExercises([]);setEduSheets([]);setPatientEdu([]);setMailTemplates(EMPTY_MAIL_TEMPLATES);
+    setOwnerPatient(null);setSelectedPatient(null);setToasts([]);setLoadIssue({missing:[],stale:false});
+    setNewPatient(EMPTY_PATIENT);
+    sessionStorage.removeItem("_adminLanded");
+    setIsAdmin(false);
+    setMustChangePassword(false); // sonst erbt der nächste Login auf diesem Gerät die Pflicht (seit 086)
+    setView("owner"); // View zurücksetzen — sonst erbt der nächste (Besitzer-)Login einen Admin-View und sieht eine leere Seite (Fix 065)
+    setLoading(true);
+  };
 
   // ── Practice-Settings + Auth gemeinsam laden ──
   useEffect(()=>{
@@ -1054,14 +1116,10 @@ export default function App() {
           supabase.auth.getSession()
         ]));
         if(psErr)throw psErr;
-        if(ps){
-          setPractice(ps);
-          applyColors(ps.color_brand||BRAND);
-          difficultyColor=getDifficultyColor();
-        }
+        if(ps)applyPractice(ps);
         setSession(s);
-        if(s) await loadAll(s.user.id);
-      }catch(e){console.error("init error",e);setLoadError(true);}
+        if(s&&loadedFor.current!==s.user.id)await loadAll(s.user.id);
+      }catch(e){console.error("init error",e);reportLoadError(e,"Start");setLoadError(true);}
       setAuthLoading(false);
     };
     init();
@@ -1073,28 +1131,31 @@ export default function App() {
         return;
       }
       if(event==="SIGNED_OUT"){
-        // Clear all state on logout
-        sessionStorage.removeItem("_recovery"); setIsRecoveryMode(false);
-        sessionStorage.removeItem("_adminLanded");
+        sessionStorage.removeItem("_recovery");setIsRecoveryMode(false);
         setSession(null);
-        closePrintView();setPatients([]);setBefundPatient(null);setExercises([]);setDoneLogs([]);setHistoryLogs([]);setFeedbacks([]);setTemplates([]);setEduSheets([]);setPatientEdu([]);
-        setOwnerPatient(null);setSelectedPatient(null);
-        setIsAdmin(false);
-        setMustChangePassword(false); // sonst erbt der nächste Login auf diesem Gerät die Pflicht (seit 086)
-        setView("owner"); // View zurücksetzen — sonst erbt der nächste (Besitzer-)Login einen Admin-View und sieht eine leere Seite (Fix 065)
-        setLoading(true);
-      } else if(event==="SIGNED_IN"&&s){
-        setIsRecoveryMode(false);
-        setSession(s);
-        loadAll(s.user.id);
-        checkPushStatus();
+        clearUserData();
+        return;
       }
+      if(!s)return;
+      if(event==="INITIAL_SESSION"){checkPushStatus();return;} // App-Start mit bestehender Anmeldung, geladen wird in init
+      if(event!=="SIGNED_IN")return;
+      setSession(s);
+      // supabase-js meldet SIGNED_IN bei jeder Rückkehr in die App, nicht nur beim Anmelden. Dasselbe Konto wird deshalb nur
+      // im Hintergrund aktualisiert: Auswahl, ungespeicherte Eingaben und ein offener Passwort-Reset bleiben stehen (seit 110).
+      if(loadedFor.current===s.user.id){
+        if(initialLoadDone.current&&Date.now()-lastLoad.current>=REFRESH_MS){loadAll(s.user.id,{background:true});checkPushStatus();}
+        return;
+      }
+      if(loadedFor.current||sessionStorage.getItem("_recovery")!=="1"){sessionStorage.removeItem("_recovery");setIsRecoveryMode(false);}
+      if(loadedFor.current)clearUserData();
+      loadAll(s.user.id);
+      checkPushStatus();
     });
     return()=>subscription.unsubscribe();
-  },[]);
+  },[]);// eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Neuigkeiten laden (seit 096) ──
-  useEffect(()=>{if(session?.user?.id&&practice?.id)loadNews();else{setNews([]);setNewsSeenAt(null);setNewsLoaded(false);}},[session?.user?.id,practice?.id]);// eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{if(session?.user?.id&&practice?.id)loadNews();else{setNews([]);setNewsSeenAt(null);setNewsLoaded(false);setNewsFailed(false);}},[session?.user?.id,practice?.id]);// eslint-disable-line react-hooks/exhaustive-deps
   useEffect(()=>{
     if(!newsLoaded||isAdmin)return;
     try{
@@ -1102,7 +1163,7 @@ export default function App() {
       if(params.get("news")==="1"){
         params.delete("news");
         const q=params.toString();
-        window.history.replaceState(null,"",window.location.pathname+(q?"?"+q:"")+window.location.hash);
+        window.history.replaceState(window.history.state,"",window.location.pathname+(q?"?"+q:"")+window.location.hash);
         openNews();
       }
     }catch{/* ignorieren */}
@@ -1116,115 +1177,137 @@ export default function App() {
         const currentWeekStart=getWeekStart();
         if(currentWeekStart!==lastWeekStart){
           lastWeekStart=currentWeekStart;
-          loadAll(session.user.id);
+          loadAll(session.user.id,{background:true});
         }
       }
     };
     document.addEventListener("visibilitychange",handleVisibility);
     return()=>document.removeEventListener("visibilitychange",handleVisibility);
-  },[session]);
+  },[session]);// eslint-disable-line react-hooks/exhaustive-deps
 
-  async function loadAll(userId) {
+  // Lädt alle Daten. Patienten, Übungen und Praxis sind Pflicht. Fällt eine der übrigen Abfragen aus, bleibt ihr letzter Stand stehen
+  // und oben erscheint ein Hinweis, statt dass leere Listen wie "nichts vorhanden" aussehen (seit 110).
+  // background = Aktualisierung ohne Zutun. Rückgabe: true, wenn neue Daten übernommen wurden.
+  async function loadAll(userId,{background=false}={}) {
     if(!initialLoadDone.current)setLoading(true); // Vollbild-Loader nur beim ersten Laden (seit 058)
     const uid=userId;
+    loadedFor.current=uid;lastLoad.current=Date.now();
+    const before=writeState();
     const today=todayLocalStr(),weekStart=mondayStrOf(new Date()); // frisch je Aufruf – loadAll wird auch aus alten Closures gerufen (seit 083)
+    const failed=new Set();
+    const core=async(q)=>{const{data,error}=await withTimeout(q);if(error)throw error;return data;};
+    const part=async(key,q)=>{
+      try{return (await core(q))||[];}
+      catch(e){failed.add(key);reportLoadError(e,"Laden "+key);return undefined;}
+    };
     try{
-      const [{data:pd,error:pdErr},{data:ed,error:edErr},{data:ld},{data:ue},{data:hl},{data:fb},{data:ps,error:psErr},{data:sv},{data:es},{data:pe}]=await withTimeout(Promise.all([
-        supabase.from("patients").select("*").order("name"),
-        supabase.from("exercises").select("*").order("created_at"),
-        supabase.from("exercise_logs").select("*").gte("done_date",weekStart).lte("done_date",today),
-        supabase.rpc("get_user_emails"),
-        supabase.from("exercise_logs").select("exercise_id,done_date").eq("done",true).gte("done_date",addDaysStr(weekStart,-105)).order("done_date",{ascending:false}),
-        supabase.from("exercise_feedback").select("*").order("created_at",{ascending:false}),
-        supabase.from("practice_settings").select("*").eq("slug",PRACTICE_SLUG).maybeSingle(),
-        supabase.from("outcome_surveys").select("*").order("created_at",{ascending:false}),
-        supabase.from("education_sheets").select("*").order("is_global",{ascending:false}).order("title"),
-        supabase.from("patient_education").select("*"),
-      ]));
-      // Kern-Abfragen fehlgeschlagen (z. B. Server-Timeout) → nicht stillschweigend leere Listen zeigen (seit 081)
-      if(pdErr||edErr||psErr)throw pdErr||edErr||psErr;
-      // Plan-Queries explizit nach practice_id filtern – ps.id erst hier bekannt
+      const [patData,exData,ps,logRows,emailRows,histRows,fbRows,svRows,sheetRows,eduRows]=await Promise.all([
+        core(supabase.from("patients").select("*").order("name")),
+        core(supabase.from("exercises").select("*").order("created_at")),
+        core(supabase.from("practice_settings").select("*").eq("slug",PRACTICE_SLUG).maybeSingle()),
+        part("logs",supabase.from("exercise_logs").select("*").gte("done_date",weekStart).lte("done_date",today)),
+        part("emails",supabase.rpc("get_user_emails")),
+        part("history",supabase.from("exercise_logs").select("exercise_id,done_date").eq("done",true).gte("done_date",addDaysStr(weekStart,-105)).order("done_date",{ascending:false})),
+        part("feedback",supabase.from("exercise_feedback").select("*").order("created_at",{ascending:false})),
+        part("surveys",supabase.from("outcome_surveys").select("*").order("created_at",{ascending:false})),
+        part("sheets",supabase.from("education_sheets").select("*").order("is_global",{ascending:false}).order("title")),
+        part("sheets",supabase.from("patient_education").select("*")),
+      ]);
+      // Diese Abfragen brauchen die Praxis-ID bzw. den Admin aus practice_settings
       const practiceId=ps?.id;
-      const [{data:ptd},{data:pte},{data:td}]=await withTimeout(Promise.all([
-        supabase.from("plan_templates").select("*").eq("practice_id",practiceId).order("created_at"),
-        supabase.from("plan_template_exercises").select("*").eq("practice_id",practiceId).order("sort_order"),
-        supabase.from("exercise_templates").select("*").eq("practice_id",practiceId).order("title"),
-      ]));
-      // Icons nach practice_settings laden damit wir admin_user_id kennen
-      const adminId=ps?.admin_user_id||uid;
-      const {data:pi}=await supabase.from("practice_icons").select("*").eq("admin_user_id",adminId).order("icon_key");
+      const adminNow=!!(ps?.admin_user_id&&uid===ps.admin_user_id);
+      const [planRows,planExRows,tmplRows,iconRows,mailRows,befundRows,authUser]=await Promise.all([
+        part("plans",supabase.from("plan_templates").select("*").eq("practice_id",practiceId).order("created_at")),
+        part("plans",supabase.from("plan_template_exercises").select("*").eq("practice_id",practiceId).order("sort_order")),
+        part("templates",supabase.from("exercise_templates").select("*").eq("practice_id",practiceId).order("title")),
+        part("icons",supabase.from("practice_icons").select("*").eq("admin_user_id",ps?.admin_user_id||uid).order("icon_key")),
+        part("mail",supabase.from("settings").select("key,value").in("key",MAIL_LANGS.map(([l])=>mailKey(l))).eq("practice_id",practiceId)),
+        adminNow?part("befund",supabase.from("assessments").select("patient_id").eq("practice_id",practiceId)):undefined,
+        adminNow?null:withTimeout(supabase.auth.getUser()).then(r=>r.data?.user||null,()=>null),
+      ]);
 
-      // Praxis-Einstellungen anwenden
+      // Ab hier keine Wartezeit mehr: entweder wird der ganze neue Stand übernommen oder nichts davon
+      if(loadedFor.current!==uid)return false; // inzwischen abgemeldet oder anderes Konto
+      const after=writeState();
+      if(background&&(before.running||after.running||after.writes!==before.writes)){lastLoad.current=0;return false;} // währenddessen gespeichert: das Geladene kann schon überholt sein
+      const put=(key,rows,apply)=>{if(rows.every(r=>r!==undefined)){apply(...rows);loadedKeys.current.add(key);}};
+
+      // Praxis-Einstellungen anwenden, ungespeicherte Eingaben im Admin-Bereich bleiben stehen
       if(ps){
-        setPractice(ps);
-        setPracticeIcons(pi||[]);
-        // Farben global setzen (für dynamische Komponenten außerhalb React)
-        applyColors(ps.color_brand||BRAND);
-        difficultyColor=getDifficultyColor();
-        const adminNow=!!(ps.admin_user_id&&uid===ps.admin_user_id);
+        if(!snap.current.practice||JSON.stringify(practiceRef.current)===snap.current.practice)applyPractice(ps);
         setIsAdmin(adminNow);
-        if(adminNow)loadBefundPatientIds(ps.id);
         if(!adminNow)setView(v=>(v==="therapist"||v==="admin")?"owner":v); // Besitzer landen immer auf Home (Fix 065)
-        if(adminNow&&!sessionStorage.getItem("_adminLanded")){setView("therapist");setPracticeTab("assign");sessionStorage.setItem("_adminLanded","1");}
-        initialLoadDone.current=true;
+        if(adminNow&&!initialLoadDone.current&&!sessionStorage.getItem("_adminLanded")){setView("therapist");setPracticeTab("assign");sessionStorage.setItem("_adminLanded","1");}
         // Browser-Tab-Titel + Favicon
         document.title=ps.practice_name||"FitFunDog";
-        document.querySelectorAll("link[rel*='icon']").forEach(el=>el.remove());
-        const fav=document.createElement("link");
-        fav.rel="icon";fav.type="image/png";
-        // Icon: persönliche Wahl des Users wenn gesetzt, sonst Praxis-Default
-        const userIconKey=localStorage.getItem(`preferred_icon_${uid}`)||ps.icon_default||"icon-1";
-        const userIcon=( pi||[]).find(i=>i.icon_key===userIconKey);
-        fav.href=userIcon?`${ICON_BASE}${ps.icon_folder}/${userIcon.filename}`:(ps.logo_url||"/favicon.png");
-        document.head.appendChild(fav);
+        if(iconRows||!initialLoadDone.current){
+          setPracticeIcons(iconRows||[]);
+          document.querySelectorAll("link[rel*='icon']").forEach(el=>el.remove());
+          const fav=document.createElement("link");
+          fav.rel="icon";fav.type="image/png";
+          // Icon: persönliche Wahl des Users wenn gesetzt, sonst Praxis-Default
+          const userIconKey=localGet(`preferred_icon_${uid}`)||ps.icon_default||"icon-1";
+          const userIcon=(iconRows||[]).find(i=>i.icon_key===userIconKey);
+          fav.href=userIcon?`${ICON_BASE}${ps.icon_folder}/${userIcon.filename}`:(ps.logo_url||"/favicon.png");
+          document.head.appendChild(fav);
+        }
+        initialLoadDone.current=true;
       }
-      const pl=pd||[];
+      const pl=patData||[];
       setPatients(pl);
-      setExercises(ed||[]);
-      setDoneLogs(ld||[]);
-      setHistoryLogs(hl||[]);
-      setFeedbacks(fb||[]);
-      setTemplates(td||[]);
-      setUserEmails(ue||[]);
-      setSurveys(sv||[]);
-      setEduSheets(es||[]);
-      setPatientEdu(pe||[]);
-      setPlanTemplates(ptd||[]);
-      setPlanTemplateExercises(pte||[]);
+      setExercises(exData||[]);
+      put("logs",[logRows],setDoneLogs);
+      put("history",[histRows],setHistoryLogs);
+      put("feedback",[fbRows],setFeedbacks);
+      put("surveys",[svRows],setSurveys);
+      put("emails",[emailRows],setUserEmails);
+      put("templates",[tmplRows],setTemplates);
+      put("sheets",[sheetRows,eduRows],(a,b)=>{setEduSheets(a);setPatientEdu(b);});
+      put("plans",[planRows,planExRows],(a,b)=>{setPlanTemplates(a);setPlanTemplateExercises(b);});
+      if(adminNow)put("befund",[befundRows],rows=>setBefundPatientIds(new Set(rows.map(r=>r.patient_id))));
+      put("mail",[mailRows],rows=>{
+        const next={};
+        for(const[l]of MAIL_LANGS){
+          let tpl={subject:"",body:""};
+          try{const v=JSON.parse(rows.find(r=>r.key===mailKey(l))?.value||"{}");tpl={subject:v?.subject||"",body:v?.body||""};}catch{/* defekter Eintrag – leer lassen */}
+          const old=snap.current.mail[l],cur=mailRef.current?.[l];
+          if(old&&cur&&JSON.stringify(cur)!==old)next[l]=cur; // ungespeicherte Eingabe
+          else{next[l]=tpl;snap.current.mail[l]=JSON.stringify(tpl);}
+        }
+        mailRef.current=next;
+        setMailTemplates(next);
+        setMailTemplateLoaded(true);
+      });
 
-      // Mail-Vorlage laden
-      const{data:mailRows}=await supabase.from("settings").select("key,value").in("key",MAIL_LANGS.map(([l])=>mailKey(l))).eq("practice_id",practiceId);
-      const loadedTpl={de:{subject:"",body:""},en:{subject:"",body:""},es:{subject:"",body:""}};
-      for(const row of mailRows||[]){
-        const l=MAIL_LANGS.map(([x])=>x).find(x=>mailKey(x)===row.key);
-        if(!l||!row.value)continue;
-        try{const parsed=JSON.parse(row.value);loadedTpl[l]={subject:parsed.subject||"",body:parsed.body||""};}catch{/* defekter Eintrag – leer lassen */}
-      }
-      setMailTemplates(loadedTpl);
-      setMailTemplateLoaded(true);
-
-      // Find owner's patient by userId
-      let ownerPat=null;
-      if(uid&&ps&&uid!==ps.admin_user_id){
-        ownerPat=pl.find(p=>p.user_id===uid)||pl[0]||null;
-      } else {
-        ownerPat=pl[0]||null;
-      }
-      setOwnerPatient(ownerPat);
+      // Gewähltes Tier bleibt gewählt (seit 110), sonst das eigene bzw. das erste
+      const ownerPat=(!adminNow&&pl.find(p=>p.user_id===uid))||pl[0]||null;
+      setOwnerPatient(prev=>(prev&&pl.find(p=>p.id===prev.id))||ownerPat);
       setSelectedPatient(prev=>prev?pl.find(p=>p.id===prev.id)||null:null);
+      if(authUser)setMustChangePassword(!!authUser.user_metadata?.must_change_password);
 
-      if(uid&&ps&&uid!==ps.admin_user_id){
-        const{data:{user}}=await supabase.auth.getUser();
-        setMustChangePassword(!!user?.user_metadata?.must_change_password);
-      }
+      const shown=[...failed].filter(k=>adminNow?k!=="icons":OWNER_PARTS.includes(k));
+      setLoadIssue({missing:shown.filter(k=>!loadedKeys.current.has(k)),stale:shown.length>0});
+      if(shown.length)lastLoad.current=0; // bei der nächsten Rückkehr gleich noch einmal versuchen
     }catch(e){
+      if(loadedFor.current!==uid)return false;
       console.error("loadAll error",e);
-      // Erstes Laden gescheitert → Fehlerseite mit "Erneut versuchen"; spätere Refreshes → Toast, vorhandene Daten bleiben (seit 081)
+      reportLoadError(e,"Laden");
+      lastLoad.current=0;
+      // Erstes Laden gescheitert → Fehlerseite mit "Erneut versuchen" (seit 081); später bleiben die vorhandenen Daten stehen, oben erscheint ein Hinweis
       if(!initialLoadDone.current)setLoadError(true);
-      else showToast("error",t.loadErrorToast);
+      else setLoadIssue(v=>({...v,stale:true}));
+      setLoading(false);
+      return false;
     }
     setLoading(false);
+    return true;
   }
+  // "Erneut versuchen" im Hinweis oben
+  const retryLoad=async()=>{
+    setRetrying(true);
+    await Promise.all([loadAll(session.user.id,{background:true}),newsFailed?loadNews():null]);
+    setRetrying(false);
+  };
 
   const APP_QR = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGMAAABjCAIAAAAAWSnCAAACl0lEQVR4nO2cSVIsMQwFgeAeHAiOCwfiJM3OG3UoUkMxReayvmvgxdO3LNn9eLvdHgTw9NMf8GdQKYpKUVSKolKU53jp5fVt8sTPj3c+mLzrPDAOTt61/lfoKYpKUe5E32EYR+fKVviQwXHM1v8GeoqiUpQs+g6JJ0veTp4cIzS5ktxO3hUht+spikpRUPRtkUyCERKGJEK30FMUlaJcGH0k1krxeBiu6XroKYpKUVD0DSeUJGMkd23Na8Pb9RRFpShZ9A2nmN6abispjYOH6CmKSlEer+u29xLOXv3kuuXeQU9RVIqS9ft6tfrSXWSqIqFaqmf2ip96iqJSlFrmmZhzGAi9Pl0vle2VevQURaUotZoncfKwWkIGb0Vx6cP0FEWlKNm6r1TKGG766rUn1pPSBD1FUSnKnegbVhSH9cz4nITeIpE80H2efVSKcifzTJK3UoK3FYaR3u3DroSeoqgUJZv7Dltlw61zB2RFWQp593luolIUdMbht1UmSx9WerKZ5wIqRUFzX2R43CC5qxdrpX/qLQn1FEWlKKjqUuK60sqwNd8bc9BTFJWioG57b/Yp7diMbO3YjN/TK7/oKYpKUaZz3zDhPFw3Z22hpygqRalF33p3b72pRzDzvBaVovzMGYeEXj2nNCZ5V4KeoqgUJTvj0CP52YdkcFyUJfTOAPbGHPQURaUoqN9H2Pr5iN6W7N5xjAMJQz1FUSkKOuMwrHIMN4Yl70ra5eTJcZpO0FMUlaLUThgN6e1YKyWlybviS0szpp6iqBTlW6OvtDEsWT+SK1s/53LQUxSVoqDoGzbReg0Ckh/2Ts72NrPpKYpKUdBelx4kr1sPn2HX3sxzAZWiXNjv+2foKYpKUVSKolIUlaJ8AU+BJ8XSknpWAAAAAElFTkSuQmCC";
   const BOOKING_QR = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAG8AAABvCAIAAABtpwk3AAADOUlEQVR4nO2cQbLUMAxE+RT34EBwXDgQJxl23mi+St16Saqg33LsxE6XFNuSMh+v1+tLgPj69AT+KaImSdQkiZokUZPkW/3p+4+fmzv++f3rs6Z659P5NNXLpfnUGzYTw580tkkSNUneePqh8dlK4zWSQ3lvg4bJ5dSTxjZJoiZJ5+mHxraXK7i38lafpd4P3pMeYpskUZNk5OkUEz/yVt5Jk7clkIhtkkRNkls9vXG6yS8HqekGBz/ENkmiJsnI0ykfmazXk726t8OfsHzS2CZJ1CTpPH0Zmj5IXvzIVdSTxjZJoibJx3WVM1K0TWpqhqjcsGk/xDZJoiZJl09v1seGZo/dMBli4vvSmu49V0NskyRqkmjndCl43vSRmry9uheRmzxFc8PYJknUJHnj6V6Z2aRzvarB8zWpz2GSAqidK7FNkqhJ8uac7oWnpOW1NtXRpUXZe894obl4+k1ETRK+GnbiPo0XTwpm8Jr25ankENskiZokWuVM42JSlMwrkq9jLYvuvMU95/SbiJoko3x642LL+Jt0ubQ3WEbaJ4NWYpskUZOki8g1SA61LGCTfJZy8EqybHcTNUm6iJwULjtQoTCvlqZBChV604htkkRNEq0a1guw1z7NEJNpeNv4yVSb40nW9LuJmiSjLNvy8LtMrE9uiEfjk09/nqhJouXTr0t/1yFuOF8vfT+792uJmiTbathl9HuyW/aO51TULvn0x4iaJFpErvY5SIG463xtWY9Xm5o7Z02/lqhJMlrTqciV9zGadOdlwa10VSW2SRI1SbQauUmp6uE6p/OgwvINsU2SqEliVsNKkW2v86TeZlnO2jRlTX+eqEnyzH/O4DUwFaq2R3q9xDZJoibJmzV9md5qvnlZ1sA0Yy3j815RbiW2SRI1Sbrd+zKr5X38UvtMPrSZDCpNw3vdxTZJoiaJGXs/UOGyBq8irjL5/k4aPbv3a4maJFpEzkNKnHln8Ovq8KXXQmyTJGqS3OHpHstv4pb1P8myPU/UJNGqYSUm4Wsv5+6t15M+y2hkbJMkapJoX61KUKf7SYCdStl7ybVDbJMkapJcmE//D4ltkkRNkqhJEjVJoibJXzC48S/M7p3rAAAAAElFTkSuQmCC";
@@ -1542,7 +1625,8 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
 
   const handleLogout=async()=>{
     sessionStorage.removeItem("_tfpw");
-    await supabase.auth.signOut();
+    const{error}=await supabase.auth.signOut();
+    if(!error&&isAdmin)dropAllDrafts(); // nicht gespeicherte Befunde bleiben nach dem Abmelden nicht auf dem Gerät (seit 110)
   };
 
   const closeSheet=()=>{
@@ -1556,6 +1640,11 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
     setNewPassword("");setShowPasswordChange(false);
     setNewSheet(EMPTY_SHEET);setEditSheetData(null);setSheetReviewPrompt(false);
   };
+  // Von X und Zurück-Taste gemeinsam genutzt (seit 110)
+  const closeNews=()=>{setNewsOpen(false);setNewsEdit(null);};
+  const closeFeedback=()=>{setFeedbackSheet(null);setFeedbackPain(0);setFeedbackComment("");};
+  const closeHistory=()=>{setHistoryPatient(null);setHistoryData(null);};
+  const closeTemplateView=()=>{setViewTemplateData(null);requestAnimationFrame(()=>window.scrollTo(0,templateListScrollRef.current));};
 
   const exForPatient=(pid)=>exercises.filter(e=>e.patient_id===pid);
 
@@ -1567,9 +1656,13 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
   // Ohne mode: altes Verhalten (add, bei voller Übung reset). Pro Übung läuft nur eine Anfrage gleichzeitig –
   // schnelles Doppeltippen kann so nicht mehr Haken speichern als vorgesehen.
   const toggleBusy=useRef(new Set());
-  const toggleRepeat=async(eid,repeatCount,mode)=>{
+  // Als Admin (Vorschau) wird vor dem Speichern gefragt, close schließt danach das Übungsfenster (seit 110).
+  const toggleRepeat=async(eid,repeatCount,mode,{confirmed=false,close=false}={})=>{
     const _ex=exercises.find(e=>e.id===eid);
     if(_ex&&exPhase(_ex)!=="active")return; // upcoming/beendete Phasen nicht abhakbar (seit 064)
+    if(lacks("logs")){showToast("error",t.ticksMissing);return;} // ohne geladene Haken entstünden doppelte (seit 110)
+    if(isAdmin&&!confirmed){setPreviewAsk({kind:"tick",pid:_ex?.patient_id,eid,repeatCount,mode,close});return;}
+    if(close)setSelectedExercise(null);
     if(toggleBusy.current.has(eid))return;
     toggleBusy.current.add(eid);
     try{
@@ -1742,11 +1835,12 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
   // ── Neuigkeiten (seit 096): Beiträge der Praxis, Glocke für Besitzer, Push über Edge Function send-news ──
   const loadNews=async()=>{
     if(!session?.user?.id||!practice?.id)return;
-    const[{data:n},{data:seen}]=await Promise.all([
+    const[{data:n,error:nErr},{data:seen,error:seenErr}]=await Promise.all([
       supabase.from("practice_news").select("*").eq("practice_id",practice.id).order("created_at",{ascending:false}).limit(50),
       supabase.from("news_seen").select("seen_at").eq("user_id",session.user.id).maybeSingle()
     ]);
-    setNews(n||[]);setNewsSeenAt(seen?.seen_at||null);setNewsLoaded(true);
+    if(nErr||seenErr){setNewsFailed(true);return;} // sonst sähe es aus wie "keine Neuigkeiten" oder "alles ungelesen" (seit 110)
+    setNews(n||[]);setNewsSeenAt(seen?.seen_at||null);setNewsLoaded(true);setNewsFailed(false);
   };
   const newsUnreadCount=isAdmin?0:news.filter(n=>!newsSeenAt||new Date(n.created_at)>new Date(newsSeenAt)).length;
   const newsUnread=newsUnreadCount>0;
@@ -1850,10 +1944,10 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
       const{error:svErr}=await supabase.from("patients").update({survey_type:newPatient.survey_type}).eq("id",data);
       if(svErr)showToast("error","Mobilitäts-Check konnte nicht aktiviert werden: "+svErr.message);
     }
-    await loadAll(adminUserId);
+    const ok=await loadAll(adminUserId);
     showToast("success","Patient angelegt");
     setSaving(false);setNewPatient(EMPTY_PATIENT);closeSheet();
-    if(data){setNextStepsPid(data);setSheet("nextSteps");}
+    if(data&&ok){setNextStepsPid(data);setSheet("nextSteps");} // ohne geladenes Tier bliebe das Fenster leer
   };
 
   const updatePatient=async()=>{
@@ -1968,14 +2062,9 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
     setVideoUploading(false);
     showToast("success","Video hochgeladen");
   };
-  const removeExerciseVideo=async(url,setUrl)=>{
-    if(url&&url.includes(VIDEO_BUCKET_PATH)){
-      const path=decodeURIComponent(url.split(VIDEO_BUCKET_PATH)[1].split("?")[0]);
-      await supabase.storage.from("exercise-videos").remove([path]);
-    }
-    setUrl("");
-    showToast("success","Video entfernt");
-  };
+  // Entfernen nimmt nur den Link heraus und gilt erst mit dem Speichern (seit 110). Die Datei bleibt wie bei den Bildern liegen:
+  // zugewiesene Übungen und Starter-Kopien verweisen auf dieselbe Adresse.
+  const removeExerciseVideo=(setUrl)=>{setUrl("");showToast("success","Video entfernt. Wirksam nach dem Speichern.");};
 
   // ── Verlaufs-Sheet: Logs + Feedback der letzten 12 Wochen laden (seit 062) ──
   const openHistory=async(p)=>{
@@ -1991,13 +2080,14 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
     }
     const{data:fb,error:fbErr}=await supabase.from("exercise_feedback").select("*").eq("patient_id",p.id).gte("created_at",from.toISOString()).order("created_at",{ascending:false});
     if(fbErr){showToast("error","Fehler: "+fbErr.message);setHistoryLoading(false);return;}
-    const{data:svh}=await supabase.from("outcome_surveys").select("*").eq("patient_id",p.id).order("created_at",{ascending:true}).limit(24);
+    const{data:svh,error:svErr}=await supabase.from("outcome_surveys").select("*").eq("patient_id",p.id).order("created_at",{ascending:true}).limit(24);
+    if(svErr){showToast("error","Fehler: "+svErr.message);setHistoryLoading(false);return;}
     setHistoryData({logs,feedbacks:fb||[],surveys:svh||[]});setHistoryLoading(false);
   };
 
   // Mobilitäts-Check fällig? (seit 066) — surveys ist created_at-absteigend sortiert
   const surveyDueFor=(p)=>{
-    if(!p?.survey_type)return false;
+    if(!p?.survey_type||lacks("surveys"))return false;
     const last=surveys.find(sv=>sv.patient_id===p.id);
     if(!last)return true;
     return (Date.now()-new Date(last.created_at).getTime())>=28*24*3600*1000;
@@ -2009,6 +2099,8 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
     const{data,error}=await supabase.from("assessments").select("patient_id").eq("practice_id",pid);
     if(error){showToast("error","Befunde konnten nicht geladen werden: "+error.message);return;}
     setBefundPatientIds(new Set((data||[]).map(r=>r.patient_id)));
+    loadedKeys.current.add("befund");
+    setLoadIssue(v=>v.missing.includes("befund")?{...v,missing:v.missing.filter(k=>k!=="befund")}:v);
   };
 
   // ── Edukations-Merkblätter (seit 069) ──
@@ -2088,9 +2180,10 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
     }
   };
 
-  const submitSurvey=async()=>{
+  const submitSurvey=async(confirmed=false)=>{
     const qs=SURVEY_QUESTIONS[lang]||SURVEY_QUESTIONS.de;
     if(!ownerPatient||Object.keys(surveyAnswers).length<qs.length)return;
+    if(isAdmin&&!confirmed){setPreviewAsk({kind:"survey",pid:ownerPatient.id});return;}
     setSaving(true);
     const total=qs.reduce((sum,_,i)=>sum+(surveyAnswers[i]||0),0);
     const{data,error}=await supabase.from("outcome_surveys")
@@ -2120,6 +2213,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
       const{error:delErr}=await supabase.functions.invoke("delete-user",{body:{user_id:pt.user_id}});
       if(delErr)console.warn("Auth-User konnte nicht gelöscht werden:",delErr.message);
     }
+    dropPatientDrafts(pid);
     setExercises(prev=>prev.filter(e=>e.patient_id!==pid));
     setPatients(prev=>prev.filter(p=>p.id!==pid));
     if(selectedPatient?.id===pid)setSelectedPatient(null);
@@ -2339,7 +2433,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
     let error=uErr;
     if(!error&&(upd||[]).length===0)({error}=await supabase.from("settings").insert({key,value,practice_id:practice.id}));
     if(error)showToast("error","Vorlage konnte nicht gespeichert werden: "+error.message);
-    else showToast("success","Vorlage gespeichert");
+    else{snap.current.mail[mailTplLang]=value;showToast("success","Vorlage gespeichert");}
     setMailTemplateSaving(false);
   };
 
@@ -2359,13 +2453,17 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
     return{email,subject:fill(tpl.subject),body:fill(tpl.body)};
   };
   const mailtoFor=(patient)=>{const m=buildMail(patient);return `mailto:${m.email}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`;};
-  const openPlanMail=(patient)=>{window.location.href=mailtoFor(patient);};
+  const openPlanMail=(patient)=>{
+    if(lacks("mail")){showToast("error","Die Mail-Vorlage konnte nicht geladen werden. Bitte tippe oben auf „Erneut versuchen“.");return;} // sonst öffnet sich eine leere Mail (seit 110)
+    window.location.href=mailtoFor(patient);
+  };
 
   // Rückmeldungen (seit 084): jede Meldung ist ein eigener Eintrag mit Datum – so entsteht ein echter Schmerzverlauf.
   // Nur eine Meldung vom selben Tag wird korrigiert statt verdoppelt.
   const getTodaysFeedback=(eid)=>{const f=feedbacks.find(x=>x.exercise_id===eid);return f&&localDateStr(new Date(f.created_at))===todayLocalStr()?f:null;};
-  const saveFeedback=async()=>{
+  const saveFeedback=async(confirmed=false)=>{
     if(!feedbackSheet||feedbackPain===0)return;
+    if(isAdmin&&!confirmed){setPreviewAsk({kind:"feedback",pid:feedbackSheet.patient_id});return;}
     setSaving(true);
     const existing=getTodaysFeedback(feedbackSheet.id);
     let data,error;
@@ -2383,7 +2481,17 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
     }
     setSaving(false);
     if(error||!data){showToast("error",t.saveErrorToast);return;} // Sheet bleibt offen, Eingabe geht nicht verloren
-    setFeedbackSheet(null);setFeedbackPain(0);setFeedbackComment("");
+    closeFeedback();
+  };
+
+  // Rückfrage der Admin-Vorschau bestätigt (seit 110)
+  const previewName=previewAsk?patients.find(p=>p.id===previewAsk.pid)?.name||"":"";
+  const confirmPreview=()=>{
+    const a=previewAsk;
+    setPreviewAsk(null);
+    if(a.kind==="tick")toggleRepeat(a.eid,a.repeatCount,a.mode,{confirmed:true,close:a.close});
+    else if(a.kind==="feedback")saveFeedback(true);
+    else submitSurvey(true);
   };
 
   const getLatestFeedback=(eid)=>feedbacks.find(f=>f.exercise_id===eid)||null;
@@ -2520,7 +2628,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
   const filteredPatients=patients.filter(p=>{
     const info=getPatientExerciseInfo(p.id);
     if(filterHasExercises&&info.count===0)return false;
-    if(filterHasBefund&&!befundPatientIds.has(p.id))return false;
+    if(filterHasBefund&&!lacks("befund")&&!befundPatientIds.has(p.id))return false;
     const q=patientSearch.trim().toLowerCase();
     if(!q)return true;
     const badgeStr=info.count>0?`${info.count} übung ${info.lastDateStr}`:"";
@@ -2534,6 +2642,13 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
     const q=userSearch.trim().toLowerCase();
     return u.id!==practice.admin_user_id&&(u.email||"").toLowerCase().includes(q);
   });
+
+  // Hinweis oben, wenn Daten fehlen oder nur der letzte Stand zu sehen ist (seit 110)
+  const issueText=loadIssue.missing.length>0||(newsFailed&&!newsLoaded)?t.loadPartial:loadIssue.stale||newsFailed?t.loadStale:"";
+  const noHist=lacks("history")||lacks("logs");
+  const noPlans=lacks("plans")||lacks("templates"); // Pläne ohne Vorlagen hätten Übungen ohne Titel
+  // Nicht gespeicherte Befunde auf diesem Gerät, für Patientenkarte und Abmelden (seit 110)
+  const draftIds=isAdmin&&((view==="therapist"&&!befundPatient)||confirmLogout)?draftPatientIds():[];
 
   const patLabel=(p)=>`${p.avatar||""} ${p.name||""} - ${p.breed||""} - ${p.owner||""}`.trim();
   const getUserEmail=(uid)=>userEmails.find(u=>u.id===uid)?.email||null;
@@ -2641,6 +2756,17 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
         </div>
       </div>
 
+      {/* HINWEIS BEI LADEFEHLERN (seit 110) */}
+      {issueText&&(
+        <div style={{maxWidth:480,margin:"0 auto",padding:"12px 14px 0"}}>
+          <div role="status" style={{display:"flex",alignItems:"center",gap:10,background:"#F6E6E2",borderRadius:12,padding:"8px 8px 8px 12px"}}>
+            <Icon name="info" size={16} color="#A8401A"/>
+            <div style={{flex:1,fontFamily:"'DM Sans',sans-serif",fontSize:12.5,fontWeight:600,lineHeight:1.4,color:"#A8401A"}}>{issueText}</div>
+            <button className="btn" onClick={retryLoad} disabled={retrying} style={{flexShrink:0,minHeight:40,padding:"0 12px",borderRadius:10,border:"1.5px solid #A8401A",color:"#A8401A",fontFamily:"'DM Sans',sans-serif",fontSize:13,fontWeight:700}}>{retrying?"...":t.loadErrorRetry}</button>
+          </div>
+        </div>
+      )}
+
       {/* OWNER VIEW */}
       {view==="owner"&&(
         <div style={{maxWidth:480,margin:"0 auto",padding:"16px 14px 80px"}}>
@@ -2733,9 +2859,9 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                   <div style={{fontSize:22,lineHeight:1}}>{ownerPatient.avatar||"🐕"}</div>
                 </div>
                 <div>
-                  <div style={{fontFamily:"'Playfair Display',serif",fontSize:42,fontWeight:700,color:"white",lineHeight:1}}>{doneCount}</div>
+                  <div style={{fontFamily:"'Playfair Display',serif",fontSize:42,fontWeight:700,color:"white",lineHeight:1}}>{lacks("logs")?"–":doneCount}</div>
                   <div style={{fontFamily:"'DM Sans',sans-serif",fontSize:12,color:allDone?"#6EE7B7":ACCENT,marginTop:3,fontWeight:allDone?700:400}}>
-                    {allDone?t.allDoneShort:t.ofExercises(totalCount)}
+                    {lacks("logs")?t.notLoaded:allDone?t.allDoneShort:t.ofExercises(totalCount)}
                   </div>
                 </div>
                 <div style={{marginTop:10,height:4,borderRadius:99,background:"rgba(255,255,255,0.15)"}}>
@@ -2750,21 +2876,21 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                 </div>
                 <div>
                   <div style={{fontFamily:"'Playfair Display',serif",fontSize:42,fontWeight:700,color:"white",lineHeight:1}}>
-                    {streak>0?streak:"—"}
+                    {noHist?"–":streak>0?streak:"—"}
                   </div>
                   <div style={{fontFamily:"'DM Sans',sans-serif",fontSize:12,color:LIGHT,marginTop:3}}>
-                    {streak===1?t.streakDay:streak>1?t.streakDays:t.streakNone}
+                    {noHist?t.notLoaded:streak===1?t.streakDay:streak>1?t.streakDays:t.streakNone}
                   </div>
                 </div>
                 <div style={{marginTop:10,display:"flex",gap:3}}>
                   {Array.from({length:8}).map((_,i)=>(
-                    <div key={i} style={{flex:1,height:4,borderRadius:99,background:i<(streak%8||8)?"rgba(255,255,255,0.75)":"rgba(255,255,255,0.2)"}}/>
+                    <div key={i} style={{flex:1,height:4,borderRadius:99,background:!noHist&&i<(streak%8||8)?"rgba(255,255,255,0.75)":"rgba(255,255,255,0.2)"}}/>
                   ))}
                 </div>
               </div>
             </div>
             {/* ── 16-Wochen Kalender ── */}
-            <div style={{background:PALE,borderRadius:14,marginBottom:14,overflow:"hidden",border:`1px solid ${LIGHT}`}}>
+            {!noHist&&<div style={{background:PALE,borderRadius:14,marginBottom:14,overflow:"hidden",border:`1px solid ${LIGHT}`}}>
               <button className="btn" onClick={()=>setCalendarOpen(o=>!o)} style={{width:"100%",display:"flex",alignItems:"center",justifyContent:"space-between",padding:"10px 14px",gap:4}}>
                 <span style={{fontFamily:"'DM Sans',sans-serif",fontSize:11,color:MUTED,letterSpacing:"0.8px",textTransform:"uppercase",fontWeight:600}}>{t.last28}</span>
                 <Icon name="chevdown" size={12} color={MID}/>
@@ -2786,7 +2912,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                   </div>
                 </div>
               )}
-            </div>
+            </div>}
 
             <div style={{display:"flex",gap:8,marginBottom:12}}>
               <FilterDropdown label={t.filterCategory} icon="filter" options={CATEGORIES} selected={filterCats} onChange={setFilterCats} color={BRAND} labelFn={tCat}/>
@@ -2823,13 +2949,13 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                               const checked=i<doneNow;
                               return(
                                 <button key={i} className="repeat-box" onClick={e=>{e.stopPropagation();toggleRepeat(ex.id,rc,checked?"remove":"add");}}
-                                  style={{borderColor:checked?BRAND:BORDER,background:checked?BRAND:"white",width:44,height:44,borderRadius:12,cursor:phase==="active"?"pointer":"default",opacity:phase==="active"?1:0.45}}>
+                                  style={{borderColor:checked?BRAND:BORDER,background:checked?BRAND:"white",width:44,height:44,borderRadius:12,cursor:phase==="active"?"pointer":"default",opacity:phase==="active"&&!lacks("logs")?1:0.45}}>
                                   {checked&&<Icon name="check" size={20} color="white"/>}
                                 </button>
                               );
                             })}
                           </div>
-                          <span style={{fontFamily:"'DM Sans',sans-serif",fontSize:11,color:MUTED}}>{doneNow}/{rc}× {t.thisWeekShort}</span>
+                          <span style={{fontFamily:"'DM Sans',sans-serif",fontSize:11,color:MUTED}}>{lacks("logs")?"–":doneNow}/{rc}× {t.thisWeekShort}</span>
                         </div>
                         {/* Feedback button + latest feedback indicator */}
                         <div style={{display:"flex",alignItems:"center",gap:6,marginTop:7}} onClick={e=>e.stopPropagation()}>
@@ -2987,7 +3113,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                   <Icon name="plus" size={14} color="#102828"/> Neuer Patient
                 </button>
               </div>
-              <AlertsCard pain={alertData.pain} idle={alertData.idle} onOpen={openHistory}/>
+              {!lacks("feedback")&&!noHist&&<AlertsCard pain={alertData.pain} idle={alertData.idle} onOpen={openHistory}/>}
               <SearchInput value={patientSearch} onChange={setPatientSearch} placeholder="Patient, Besitzer oder Rasse suchen..."/>
               <div onClick={()=>setFilterHasExercises(v=>!v)} style={{display:"flex",alignItems:"center",gap:8,marginBottom:10,cursor:"pointer",fontFamily:"'DM Sans',sans-serif",fontSize:13,color:MUTED,userSelect:"none"}}>
                 <div style={{width:16,height:16,borderRadius:4,border:`1.5px solid ${filterHasExercises?BRAND:BORDER}`,background:filterHasExercises?BRAND:"white",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,transition:"background .15s,border-color .15s"}}>
@@ -2995,12 +3121,12 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                 </div>
                 Nur Patienten mit Übungen
               </div>
-              <div onClick={()=>setFilterHasBefund(v=>!v)} style={{display:"flex",alignItems:"center",gap:8,marginBottom:10,cursor:"pointer",fontFamily:"'DM Sans',sans-serif",fontSize:13,color:MUTED,userSelect:"none"}}>
+              {!lacks("befund")&&<div onClick={()=>setFilterHasBefund(v=>!v)} style={{display:"flex",alignItems:"center",gap:8,marginBottom:10,cursor:"pointer",fontFamily:"'DM Sans',sans-serif",fontSize:13,color:MUTED,userSelect:"none"}}>
                 <div style={{width:16,height:16,borderRadius:4,border:`1.5px solid ${filterHasBefund?BRAND:BORDER}`,background:filterHasBefund?BRAND:"white",display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,transition:"background .15s,border-color .15s"}}>
                   {filterHasBefund&&<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3" strokeLinecap="round"><polyline points="20 6 9 17 4 12"/></svg>}
                 </div>
                 Nur Patienten mit Befund
-              </div>
+              </div>}
               <div style={{display:"flex",flexDirection:"column",gap:10}}>
                 {filteredPatients.map(p=>{
                   const userEmail=getUserEmail(p.user_id);
@@ -3019,8 +3145,9 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                       onDelete={()=>{setSheetData(p);setSheet("confirmDeletePt");}}
                       onHistory={()=>openHistory(p)}
                       onBefund={()=>{setBefundPatient(p);window.scrollTo(0,0);}}
-                      missBefund={isRecentPatient(p)&&!befundPatientIds.has(p.id)}
-                      missEdu={isRecentPatient(p)&&!p.edu_not_needed&&sheetAssignedIds(p.id).length===0}
+                      missBefund={!lacks("befund")&&isRecentPatient(p)&&!befundPatientIds.has(p.id)}
+                      hasDraft={draftIds.includes(p.id)}
+                      missEdu={!lacks("sheets")&&isRecentPatient(p)&&!p.edu_not_needed&&sheetAssignedIds(p.id).length===0}
                       onEdu={()=>{setEduOnlyWithSheets(false);setEduAssignPatient(p);setEduTab("assign");setPracticeTab("education");window.scrollTo(0,0);}}
                     />
                   );
@@ -3061,7 +3188,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                     </div>
                   </div>
                 ))}
-                {templates.length===0&&!q&&<div className="card" style={{padding:24,textAlign:"center",color:MUTED,fontFamily:"'DM Sans',sans-serif",fontSize:14}}>Noch keine Übungsvorlagen erstellt.</div>}
+                {templates.length===0&&!q&&<div className="card" style={{padding:24,textAlign:"center",color:MUTED,fontFamily:"'DM Sans',sans-serif",fontSize:14}}>{lacks("templates")?t.notLoaded:"Noch keine Übungsvorlagen erstellt."}</div>}
                 {filteredTmpls.length===0&&q&&<div className="card" style={{padding:24,textAlign:"center",color:MUTED,fontFamily:"'DM Sans',sans-serif",fontSize:14}}>Keine Treffer.</div>}
               </div>);})()}
             </div>
@@ -3075,9 +3202,9 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                   <Icon name="plus" size={14} color="#102828"/> Neuer Plan
                 </button>
               </div>
-              {planTemplates.length===0&&<div className="card" style={{padding:24,textAlign:"center",color:MUTED,fontFamily:"'DM Sans',sans-serif",fontSize:14}}>Noch keine Behandlungspläne erstellt.</div>}
+              {(noPlans||planTemplates.length===0)&&<div className="card" style={{padding:24,textAlign:"center",color:MUTED,fontFamily:"'DM Sans',sans-serif",fontSize:14}}>{noPlans?t.notLoaded:"Noch keine Behandlungspläne erstellt."}</div>}
               <div style={{display:"flex",flexDirection:"column",gap:10}}>
-                {planTemplates.map(plan=>{
+                {!noPlans&&planTemplates.map(plan=>{
                   const planExs=planTemplateExercises.filter(pe=>pe.plan_template_id===plan.id);
                   return(
                     <div key={plan.id} className="card" style={{padding:"14px 16px"}}>
@@ -3167,7 +3294,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                               {Array.from({length:rc}).map((_,i)=>(
                                 <div key={i} style={{width:10,height:10,borderRadius:3,background:i<doneNow?BRAND:"#E0E0E0"}}/>
                               ))}
-                              <span style={{fontFamily:"'DM Sans',sans-serif",fontSize:11,color:MUTED}}>{doneNow}/{rc} · {ex.duration}</span>
+                              <span style={{fontFamily:"'DM Sans',sans-serif",fontSize:11,color:MUTED}}>{lacks("logs")?"–":doneNow}/{rc} · {ex.duration}</span>
                             </div>
                             {(()=>{const fb=getLatestFeedback(ex.id);return fb?(
                               <div style={{marginTop:5,display:"flex",alignItems:"center",gap:6}}>
@@ -3199,8 +3326,8 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                   {/* 2. Plan auswählen */}
                   <div style={{marginBottom:14}}>
                     <SL text="Plan auswählen"/>
-                    {planTemplates.length===0
-                      ?<div className="card" style={{padding:16,textAlign:"center",color:MUTED,fontFamily:"'DM Sans',sans-serif",fontSize:14}}>Noch keine Behandlungspläne erstellt.</div>
+                    {noPlans||planTemplates.length===0
+                      ?<div className="card" style={{padding:16,textAlign:"center",color:MUTED,fontFamily:"'DM Sans',sans-serif",fontSize:14}}>{noPlans?t.notLoaded:"Noch keine Behandlungspläne erstellt."}</div>
                       :<div style={{display:"flex",flexDirection:"column",gap:6}}>
                         {planTemplates.map(plan=>{
                           const planExs=planTemplateExercises.filter(pe=>pe.plan_template_id===plan.id);
@@ -3291,7 +3418,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                               {Array.from({length:rc}).map((_,i)=>(
                                 <div key={i} style={{width:10,height:10,borderRadius:3,background:i<doneNow?BRAND:"#E0E0E0"}}/>
                               ))}
-                              <span style={{fontFamily:"'DM Sans',sans-serif",fontSize:11,color:MUTED}}>{doneNow}/{rc} · {ex.duration}</span>
+                              <span style={{fontFamily:"'DM Sans',sans-serif",fontSize:11,color:MUTED}}>{lacks("logs")?"–":doneNow}/{rc} · {ex.duration}</span>
                             </div>
                           </div>
                           <button className="iBtn" onClick={()=>{setSheetData(ex);setSheet("confirmDeleteEx");}} style={{background:"#FFE8E8"}}><Icon name="trash" size={14} color="#C0392B"/></button>
@@ -3360,7 +3487,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                 <div style={{fontFamily:"'DM Sans',sans-serif",fontSize:12,fontWeight:700,color:MUTED,margin:"6px 0 8px"}}>Eigene Merkblätter</div>
                 <div style={{display:"flex",flexDirection:"column",gap:8}}>
                   {ownSheets.map(sh=><SheetRow key={sh.id} sh={sh} assignable={false}/>)}
-                  {ownSheets.length===0&&<div className="card" style={{padding:20,textAlign:"center",color:MUTED,fontFamily:"'DM Sans',sans-serif",fontSize:14}}>Noch keine eigenen Merkblätter.</div>}
+                  {ownSheets.length===0&&<div className="card" style={{padding:20,textAlign:"center",color:MUTED,fontFamily:"'DM Sans',sans-serif",fontSize:14}}>{lacks("sheets")?t.notLoaded:"Noch keine eigenen Merkblätter."}</div>}
                 </div>
               </>)}
 
@@ -3385,7 +3512,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                   ?(<><div style={{fontFamily:"'DM Sans',sans-serif",fontSize:12,color:MUTED,marginBottom:10}}>Angehakte Merkblätter sieht <b style={{color:DARK}}>{eduAssignPatient.name}</b> im Info-Bereich.</div>
                       <div style={{display:"flex",flexDirection:"column",gap:8}}>
                         {eduSheets.map(sh=><SheetRow key={sh.id} sh={sh} assignable={true}/>)}
-                        {eduSheets.length===0&&<div className="card" style={{padding:20,textAlign:"center",color:MUTED,fontFamily:"'DM Sans',sans-serif",fontSize:14}}>Noch keine Merkblätter vorhanden.</div>}
+                        {eduSheets.length===0&&<div className="card" style={{padding:20,textAlign:"center",color:MUTED,fontFamily:"'DM Sans',sans-serif",fontSize:14}}>{lacks("sheets")?t.notLoaded:"Noch keine Merkblätter vorhanden."}</div>}
                       </div></>)
                   :<div className="card" style={{padding:24,textAlign:"center",color:MUTED,fontFamily:"'DM Sans',sans-serif",fontSize:14}}>Bitte zuerst einen Patienten auswählen.</div>}
               </>)}
@@ -3452,6 +3579,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
               const{error:psSaveErr}=await supabase.from("practice_settings").update(fields).eq("admin_user_id",admin_user_id);
               setPracticeSaving(false);
               if(psSaveErr){showToast("error","Einstellungen konnten nicht gespeichert werden: "+psSaveErr.message);return;}
+              snap.current.practice=JSON.stringify(practice);
               applyColors(practice.color_brand||BRAND);
               difficultyColor=getDifficultyColor();
               showToast("success","Einstellungen gespeichert");
@@ -3476,7 +3604,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
               <Icon name="bell" size={16} color="#102828"/>{newsPosting?"Wird veröffentlicht...":"Veröffentlichen"}
             </button>
             <SL text="Bisherige Beiträge"/>
-            {news.length===0&&<div style={{fontFamily:"'DM Sans',sans-serif",fontSize:13,color:MUTED}}>Noch keine Beiträge.</div>}
+            {news.length===0&&<div style={{fontFamily:"'DM Sans',sans-serif",fontSize:13,color:MUTED}}>{newsFailed&&!newsLoaded?t.notLoaded:"Noch keine Beiträge."}</div>}
             <div style={{display:"flex",flexDirection:"column",gap:8}}>
               {news.map(n=>(
                 <div key={n.id} style={{background:LIGHT,borderRadius:10,padding:"10px 12px",display:"flex",gap:10,alignItems:"flex-start"}}>
@@ -3506,6 +3634,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                 :"Gilt für Tiere, bei denen diese Sprache hinterlegt ist. Bleibt die Vorlage leer, wird die deutsche verwendet. Die Platzhalter bleiben in jeder Sprache gleich."}
               {" "}Jede Sprache wird einzeln gespeichert.
             </div>
+            {lacks("mail")?<div style={{fontFamily:"'DM Sans',sans-serif",fontSize:14,color:"#A8401A",textAlign:"center",padding:"14px 0"}}>{t.notLoaded}</div>:<>
             <div style={{marginBottom:10}}>
               <SL text="Betreff"/>
               <input value={mailTemplates[mailTplLang].subject} onChange={e=>setMailTemplates(p=>({...p,[mailTplLang]:{...p[mailTplLang],subject:e.target.value}}))} style={{...inp,marginBottom:0}} placeholder="Betreff..."/>
@@ -3517,6 +3646,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
             <button className="btn" onClick={saveMailTemplate} disabled={mailTemplateSaving} style={{width:"100%",padding:"12px",borderRadius:12,background:BRAND,color:"#102828",fontFamily:"'DM Sans',sans-serif",fontWeight:700,fontSize:14,display:"flex",alignItems:"center",justifyContent:"center",gap:8}}>
               <Icon name="check" size={16} color="#102828"/>{mailTemplateSaving?"Wird gespeichert...": "Vorlage speichern"}
             </button>
+            </>}
           </ARow>
           <ARow id="legal" adminSection={adminSection} setAdminSection={setAdminSection} title="Rechtliches & Feedback" subtitle="Links, Datenschutz, Feedback" icon="info">
             <div style={{display:"flex",flexDirection:"column",gap:10}}>
@@ -3563,13 +3693,13 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                 <Icon name="chevron" size={16} color={ACCENT}/>
               </div>
             ))}
-            {infoTab==="verlauf"&&ownerPatient&&ownerExs.length===0&&(
+            {infoTab==="verlauf"&&ownerPatient&&(noHist||ownerExs.length===0)&&(
               <div className="card" style={{padding:26,textAlign:"center",color:MUTED}}>
                 <div style={{display:"flex",justifyContent:"center",marginBottom:8}}><Icon name="chart" size={30} color={ACCENT}/></div>
-                <div style={{fontFamily:"'DM Sans',sans-serif",fontSize:13}}>{t.noExercises}</div>
+                <div style={{fontFamily:"'DM Sans',sans-serif",fontSize:13}}>{noHist?t.notLoaded:t.noExercises}</div>
               </div>
             )}
-            {infoTab==="verlauf"&&ownerPatient&&ownerExs.length>0&&(<>
+            {infoTab==="verlauf"&&ownerPatient&&!noHist&&ownerExs.length>0&&(<>
               <div style={{fontFamily:"'Playfair Display',serif",fontSize:19,fontWeight:700,color:DARK,marginBottom:2}}>{t.verlaufHeading(ownerPatient.name)}</div>
               <div className="card" style={{padding:"14px 16px",marginBottom:10}}>
                 <div style={{fontFamily:"'DM Sans',sans-serif",fontSize:13,lineHeight:1.55,color:MID}}>
@@ -3682,14 +3812,14 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                       const checked=i<doneNow;
                       return(
                         <button key={i} className="repeat-box" onClick={()=>toggleRepeat(selectedExercise.id,rc,checked?"remove":"add")}
-                          style={{borderColor:checked?BRAND:BORDER,background:checked?BRAND:"white",width:44,height:44,borderRadius:12}}>
+                          style={{borderColor:checked?BRAND:BORDER,background:checked?BRAND:"white",width:44,height:44,borderRadius:12,opacity:lacks("logs")?0.45:1}}>
                           {checked&&<Icon name="check" size={20} color="white"/>}
                         </button>
                       );
                     })}
                   </div>
-                  <button className="btn" onClick={()=>{toggleRepeat(selectedExercise.id,rc,fullyDone?"reset":"add");if(doneNow+1>=rc)setSelectedExercise(null);}} style={{width:"100%",padding:"14px",borderRadius:12,background:fullyDone?LIGHT:BRAND,color:fullyDone?MUTED:"#102828",fontFamily:"'DM Sans',sans-serif",fontWeight:700,fontSize:15}}>
-                    {fullyDone?t.markUndone:`${t.markDone} (${doneNow+1<rc?doneNow+1:rc}/${rc})`}
+                  <button className="btn" onClick={()=>toggleRepeat(selectedExercise.id,rc,fullyDone?"reset":"add",{close:doneNow+1>=rc})} style={{width:"100%",padding:"14px",borderRadius:12,background:fullyDone?LIGHT:BRAND,color:fullyDone?MUTED:"#102828",fontFamily:"'DM Sans',sans-serif",fontWeight:700,fontSize:15}}>
+                    {lacks("logs")?t.markDone:fullyDone?t.markUndone:`${t.markDone} (${doneNow+1<rc?doneNow+1:rc}/${rc})`}
                   </button>
                 </div>
               );
@@ -3725,7 +3855,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                       {selectedTemplate?.id===tmpl.id&&<Icon name="check" size={15} color={BRAND}/>}
                     </div>
                   ))}
-                  {filteredTemplates.length===0&&<div style={{fontFamily:"'DM Sans',sans-serif",fontSize:13,color:ACCENT,textAlign:"center",padding:"12px 0"}}>{t.noCategoryEx}</div>}
+                  {filteredTemplates.length===0&&<div style={{fontFamily:"'DM Sans',sans-serif",fontSize:13,color:ACCENT,textAlign:"center",padding:"12px 0"}}>{lacks("templates")?t.notLoaded:t.noCategoryEx}</div>}
                 </div>
               </div>
               <div style={{display:"flex",gap:8,alignItems:"flex-end"}}>
@@ -3805,7 +3935,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                 {newAccountMode==="existing"&&(<>
                   <SearchInput value={userSearch} onChange={setUserSearch} placeholder="User suchen..."/>
                   <CustomSelect value={selectedExistingUserId} onChange={e=>setSelectedExistingUserId(e.target.value)}>
-                    <option value="">User auswählen...</option>
+                    <option value="">{lacks("emails")?t.notLoaded:"User auswählen..."}</option>
                     {filteredUsers.map(u=><option key={u.id} value={u.id}>{u.email}</option>)}
                   </CustomSelect>
                 </>)}
@@ -3929,7 +4059,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
               <div><SL text="Video (optional)"/><input value={newTemplate.video_url} onChange={e=>setNewTemplate(p=>({...p,video_url:e.target.value}))} placeholder="https://youtube.com/... oder hochladen" style={inp}/>
                 <VideoUploadField id="vidUpNew" value={newTemplate.video_url} uploading={videoUploading}
                   onUpload={f=>uploadExerciseVideo(f,(u)=>setNewTemplate(p=>({...p,video_url:u})))}
-                  onRemove={()=>removeExerciseVideo(newTemplate.video_url,(u)=>setNewTemplate(p=>({...p,video_url:u})))}/></div>
+                  onRemove={()=>removeExerciseVideo((u)=>setNewTemplate(p=>({...p,video_url:u})))}/></div>
               {/* Starter-Checkbox – nur FFD */}
               {practice.slug==="fitfundog"&&(
                 <label style={{display:"flex",alignItems:"flex-start",gap:10,background:newTemplate.is_starter?"#E8F5E9":"#F8F8F8",border:`1.5px solid ${newTemplate.is_starter?"#4CAF50":BORDER}`,borderRadius:12,padding:"12px 14px",cursor:"pointer"}}>
@@ -3985,7 +4115,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
               <div><SL text="Video"/><input value={editTemplateData.video_url||""} onChange={e=>setEditTemplateData(p=>({...p,video_url:e.target.value}))} placeholder="https://youtube.com/... oder hochladen" style={inp}/>
                 <VideoUploadField id="vidUpEdit" value={editTemplateData.video_url||""} uploading={videoUploading}
                   onUpload={f=>uploadExerciseVideo(f,(u)=>setEditTemplateData(p=>({...p,video_url:u})))}
-                  onRemove={()=>removeExerciseVideo(editTemplateData.video_url,(u)=>setEditTemplateData(p=>({...p,video_url:u})))}/></div>
+                  onRemove={()=>removeExerciseVideo((u)=>setEditTemplateData(p=>({...p,video_url:u})))}/></div>
               {/* Starter-Checkbox – nur FFD */}
               {practice.slug==="fitfundog"&&(
                 <label style={{display:"flex",alignItems:"flex-start",gap:10,background:editTemplateData.is_starter?"#E8F5E9":"#F8F8F8",border:`1.5px solid ${editTemplateData.is_starter?"#4CAF50":BORDER}`,borderRadius:12,padding:"12px 14px",cursor:"pointer"}}>
@@ -4122,7 +4252,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                         {selectedPlanTemplate?.id===tmpl.id&&<Icon name="check" size={13} color={BRAND}/>}
                       </div>
                     ))}
-                    {templates.length===0&&<div style={{fontFamily:"'DM Sans',sans-serif",fontSize:12,color:ACCENT,textAlign:"center",padding:"10px 0"}}>Keine Übungsvorlagen vorhanden.</div>}
+                    {templates.length===0&&<div style={{fontFamily:"'DM Sans',sans-serif",fontSize:12,color:ACCENT,textAlign:"center",padding:"10px 0"}}>{lacks("templates")?t.notLoaded:"Keine Übungsvorlagen vorhanden."}</div>}
                   </div>
                   <button className="btn" disabled={!selectedPlanTemplate} onClick={()=>{
                     if(!selectedPlanTemplate)return;
@@ -4268,11 +4398,11 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
       {/* SHEET: MERKBLATT-DETAIL (Owner, seit 069) */}
       {/* SHEET: NEUIGKEITEN (Besitzer, seit 096) */}
       {newsOpen&&(
-        <div className="overlay" onClick={()=>{setNewsOpen(false);setNewsEdit(null);}}>
+        <div className="overlay" onClick={closeNews}>
           <div className="sheet" onClick={e=>e.stopPropagation()}>
-            <SheetHeader title={t.newsTitle} onClose={()=>{setNewsOpen(false);setNewsEdit(null);}}/>
+            <SheetHeader title={t.newsTitle} onClose={closeNews}/>
             {isAdmin&&<div style={{fontFamily:"'DM Sans',sans-serif",fontSize:12,color:MUTED,marginBottom:12}}>So sehen die Besitzer die Beiträge. Mit dem Stift korrigierst du einen Beitrag, ohne dass eine neue Push-Nachricht verschickt wird.</div>}
-            {news.length===0&&<div style={{fontFamily:"'DM Sans',sans-serif",fontSize:14,color:MUTED,textAlign:"center",padding:"20px 0"}}>{t.newsEmpty}</div>}
+            {news.length===0&&<div style={{fontFamily:"'DM Sans',sans-serif",fontSize:14,color:MUTED,textAlign:"center",padding:"20px 0"}}>{newsFailed&&!newsLoaded?t.notLoaded:t.newsEmpty}</div>}
             <div style={{display:"flex",flexDirection:"column",gap:12}}>
               {news.map(n=>newsEdit?.id===n.id?(
                 <div key={n.id} className="card" style={{padding:"14px 16px",display:"flex",flexDirection:"column",gap:10}}>
@@ -4363,7 +4493,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
               })}
             </div>
             <div style={{fontFamily:"'DM Sans',sans-serif",fontSize:12,color:MUTED,textAlign:"center",margin:"14px 0 10px"}}>{t.surveyProgress(answered,qs.length)}</div>
-            <button className="btn" onClick={submitSurvey} disabled={saving||!complete}
+            <button className="btn" onClick={()=>submitSurvey()} disabled={saving||!complete}
               style={{width:"100%",padding:"14px",borderRadius:12,background:complete?BRAND:BORDER,color:complete?"#102828":DISABLED,fontFamily:"'DM Sans',sans-serif",fontWeight:700,fontSize:15}}>
               {saving?t.saving:t.surveySubmit}
             </button>
@@ -4388,7 +4518,9 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
             <div style={{fontFamily:"'DM Sans',sans-serif",fontSize:13,color:DARK,marginBottom:18}}>
               Möchtest du {planAssignDone.patient.owner} per Mail informieren, dass der neue Plan verfügbar ist?
             </div>
-            {getUserEmail(planAssignDone.patient.user_id)?(
+            {lacks("emails")||lacks("mail")?(
+              <div style={{background:"#F6E6E2",borderRadius:10,padding:"12px 14px",marginBottom:14,fontFamily:"'DM Sans',sans-serif",fontSize:13,color:"#A8401A"}}>Email-Adresse oder Mail-Vorlage: {t.notLoaded}</div>
+            ):getUserEmail(planAssignDone.patient.user_id)?(
               <>
                 <div style={{background:PALE,borderRadius:10,padding:"10px 14px",marginBottom:14,border:`1.5px solid ${LIGHT}`}}>
                   <div style={{fontFamily:"'DM Sans',sans-serif",fontSize:11,color:MUTED,marginBottom:3}}>Mail wird gesendet an · Vorlage: {MAIL_LANGS.find(([l])=>l===mailLangFor(planAssignDone.patient))[1]}</div>
@@ -4419,7 +4551,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
             <div style={{fontFamily:"'DM Sans',sans-serif",fontSize:13,color:MUTED,marginBottom:16}}>{viewFeedbackEx.title}</div>
             {(()=>{
               const exFeedbacks=feedbacks.filter(f=>f.exercise_id===viewFeedbackEx.id);
-              if(exFeedbacks.length===0)return <div style={{textAlign:"center",padding:"24px 0",color:ACCENT,fontFamily:"'DM Sans',sans-serif",fontSize:14}}>Noch kein Feedback vorhanden.</div>;
+              if(exFeedbacks.length===0)return <div style={{textAlign:"center",padding:"24px 0",color:ACCENT,fontFamily:"'DM Sans',sans-serif",fontSize:14}}>{lacks("feedback")?t.notLoaded:"Noch kein Feedback vorhanden."}</div>;
               return(
                 <div style={{display:"flex",flexDirection:"column",gap:10}}>
                   {exFeedbacks.map((fb,i)=>(
@@ -4445,7 +4577,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
       {feedbackSheet&&(
         <div className="overlay">
           <div className="sheet" onClick={e=>e.stopPropagation()}>
-            <SheetHeader title={t.reportSymptom} onClose={()=>{setFeedbackSheet(null);setFeedbackPain(0);setFeedbackComment("");}}/>
+            <SheetHeader title={t.reportSymptom} onClose={closeFeedback}/>
             <div style={{fontFamily:"'DM Sans',sans-serif",fontSize:13,color:MUTED,marginBottom:16}}>{exT(feedbackSheet,"title")}</div>
             <div style={{marginBottom:18}}>
               <SL text={t.painLevel}/>
@@ -4462,7 +4594,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
               <SL text={t.commentOptional}/>
               <textarea value={feedbackComment} onChange={e=>setFeedbackComment(e.target.value)} rows={3} placeholder={t.feedbackPlaceholder} style={{...inp,resize:"vertical"}}/>
             </div>
-            <button className="btn" onClick={saveFeedback} disabled={saving||feedbackPain===0} style={{width:"100%",padding:"14px",borderRadius:12,background:feedbackPain>0?BRAND:BORDER,color:feedbackPain>0?"#102828":DISABLED,fontFamily:"'DM Sans',sans-serif",fontWeight:700,fontSize:15}}>
+            <button className="btn" onClick={()=>saveFeedback()} disabled={saving||feedbackPain===0} style={{width:"100%",padding:"14px",borderRadius:12,background:feedbackPain>0?BRAND:BORDER,color:feedbackPain>0?"#102828":DISABLED,fontFamily:"'DM Sans',sans-serif",fontWeight:700,fontSize:15}}>
               {saving?t.saving:t.saveFinding}
             </button>
           </div>
@@ -4473,7 +4605,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
       {historyPatient&&(
         <div className="overlay">
           <div className="sheet" onClick={e=>e.stopPropagation()}>
-            <SheetHeader title={`Verlauf – ${historyPatient.name}`} onClose={()=>{setHistoryPatient(null);setHistoryData(null);}}/>
+            <SheetHeader title={`Verlauf – ${historyPatient.name}`} onClose={closeHistory}/>
             <PatientHistory
               patExs={exercises.filter(e=>e.patient_id===historyPatient.id)}
               data={historyData}
@@ -4506,6 +4638,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
           <div className="sheet" onClick={e=>e.stopPropagation()}>
             <SheetHeader title={t.logoutTitle} onClose={()=>setConfirmLogout(false)}/>
             <div style={{fontFamily:"'DM Sans',sans-serif",fontSize:14,color:DARK,lineHeight:1.6,marginBottom:18}}>{t.logoutText}</div>
+            {draftIds.length>0&&<div style={{background:"#F6E6E2",color:"#A8401A",borderRadius:12,padding:"12px 14px",marginBottom:18,fontFamily:"'DM Sans',sans-serif",fontSize:13,fontWeight:600,lineHeight:1.5}}>Nicht gespeicherte Befundung bei: {draftIds.map(id=>patients.find(p=>p.id===id)?.name||"unbekanntem Tier").join(", ")}. Beim Abmelden werden diese Eingaben von diesem Gerät gelöscht.</div>}
             <div style={{display:"flex",gap:10}}>
               <button className="btn" onClick={()=>setConfirmLogout(false)} style={{flex:1,padding:"13px",borderRadius:11,background:LIGHT,color:DARK,fontFamily:"'DM Sans',sans-serif",fontWeight:700,fontSize:14}}>{t.cancel}</button>
               <button className="btn" onClick={()=>{setConfirmLogout(false);handleLogout();}} style={{flex:1,padding:"13px",borderRadius:11,background:DARK,color:"white",fontFamily:"'DM Sans',sans-serif",fontWeight:700,fontSize:14}}>{t.logoutConfirm}</button>
@@ -4534,6 +4667,20 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
               style={{width:"100%",padding:"14px",borderRadius:12,background:deleteConfirmText.trim().toUpperCase()===t.delWord?"#C0392B":"#FFD0D0",color:"white",fontFamily:"'DM Sans',sans-serif",fontWeight:700,fontSize:15}}>
               {saving?t.delBusy:t.delButton}
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* RÜCKFRAGE DER ADMIN-VORSCHAU (seit 110) – muss das letzte Fenster bleiben, es liegt über Rückmeldung und Check-up */}
+      {previewAsk&&(
+        <div className="overlay">
+          <div className="sheet" onClick={e=>e.stopPropagation()}>
+            <SheetHeader title={t.previewTitle(previewName)} onClose={()=>setPreviewAsk(null)}/>
+            <div style={{fontFamily:"'DM Sans',sans-serif",fontSize:14,color:DARK,lineHeight:1.6,marginBottom:18}}>{(previewAsk.kind==="tick"?t.previewTick:previewAsk.kind==="feedback"?t.previewFeedback:t.previewSurvey)(previewName)}</div>
+            <div style={{display:"flex",gap:10}}>
+              <button className="btn" onClick={()=>setPreviewAsk(null)} style={{flex:1,padding:"13px",borderRadius:11,background:LIGHT,color:DARK,fontFamily:"'DM Sans',sans-serif",fontWeight:700,fontSize:14}}>{t.cancel}</button>
+              <button className="btn" onClick={confirmPreview} style={{flex:1,padding:"13px",borderRadius:11,background:BRAND,color:"#102828",fontFamily:"'DM Sans',sans-serif",fontWeight:700,fontSize:14}}>{t.previewYes}</button>
+            </div>
           </div>
         </div>
       )}

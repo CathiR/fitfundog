@@ -5,6 +5,9 @@
 // als Download (Mac/PC) an. Die Seite wird in A4-Breite gerendert, in der Vorschau auf
 // die Bildschirmbreite verkleinert und beim PDF zwischen Zeilen/Abschnitten umbrochen.
 
+import { openLayer } from "./backButton";
+import { reportException } from "./errorLog";
+
 const HOST_ID = "print-view";
 const PAGE_W = 794; // A4-Breite in CSS-Pixeln (210 mm bei 96 dpi)
 const PAGE_H = Math.round((PAGE_W * 297) / 210); // 1123
@@ -130,6 +133,7 @@ export function openPrintView(html, { title } = {}) {
       btn.disabled = false; btn.style.opacity = "1";
       fit();
     } catch (e) {
+      reportException("pdf", e, "PDF-Ansicht");
       if (!alive) return;
       btn.textContent = "PDF konnte nicht erstellt werden";
       hint.textContent = "Bitte erneut versuchen. Fehler: " + (e?.message || e);
@@ -151,9 +155,11 @@ export function openPrintView(html, { title } = {}) {
   host.querySelector('[data-pv="close"]').addEventListener("click", () => closePrintView());
   const onKey = (e) => { if (e.key === "Escape") closePrintView(); };
   document.addEventListener("keydown", onKey);
+  const removeLayer = openLayer(() => closePrintView()); // Zurueck-Taste (seit 110)
 
   restore = () => {
     alive = false;
+    removeLayer();
     window.removeEventListener("resize", fit);
     document.removeEventListener("keydown", onKey);
     host.remove();
