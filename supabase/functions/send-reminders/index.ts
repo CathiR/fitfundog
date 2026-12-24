@@ -1,8 +1,8 @@
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import * as webpush from "jsr:@negrel/webpush";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.119.2";
+import * as webpush from "jsr:@negrel/webpush@0.5.0";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
-const SUPABASE_SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const SUPABASE_SECRET_KEY = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")!)["default"];
 const VAPID_PUBLIC_KEY = Deno.env.get("VAPID_PUBLIC_KEY")!;
 const VAPID_PRIVATE_KEY = Deno.env.get("VAPID_PRIVATE_KEY")!;
 const VAPID_SUBJECT = "mailto:fitfundog@freenet.de";
@@ -35,8 +35,19 @@ async function buildVapidKeys(): Promise<CryptoKeyPair> {
   return { publicKey, privateKey };
 }
 
-Deno.serve(async (_req) => {
-  const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
+Deno.serve(async (req) => {
+  // Aufrufen darf nur der minuetliche Job in der Datenbank (verify_jwt ist aus, seit 2026-12-24).
+  // Sein Schluessel liegt dort im Vault als cron_key und kommt im Header x-cron-key.
+  const cronKey = req.headers.get("x-cron-key");
+  if (!cronKey) return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
+  const supabase = createClient(SUPABASE_URL, SUPABASE_SECRET_KEY);
+  const { data: allowed, error: keyErr } = await supabase.rpc("check_cron_key", { p_key: cronKey });
+  if (keyErr) {
+    console.error("check_cron_key:", keyErr.message);
+    return new Response(JSON.stringify({ error: "check_cron_key nicht erreichbar" }), { status: 500 });
+  }
+  if (allowed !== true) return new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 });
+
   const nowUtc = new Date();
   const errors: string[] = [];
   let sent = 0;

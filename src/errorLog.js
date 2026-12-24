@@ -6,7 +6,7 @@
 // Supabase-Client vorbei, sonst wuerde ein Fehler beim Melden wieder als Fehler gemeldet.
 
 const BASE = import.meta.env.VITE_SUPABASE_URL;
-const KEY = import.meta.env.VITE_SUPABASE_ANON_KEY;
+const KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 const OFF = !BASE || !KEY || import.meta.env.DEV;
 const IS_TEST = /-projects\.vercel\.app$/.test(window.location.hostname); // Vorschau-Adressen von Vercel
 const QUEUE_KEY = "app_error_queue"; // Meldungen ohne Netz warten hier bis zum naechsten Start
@@ -70,7 +70,7 @@ async function post(entry) {
   try {
     const res = await fetch(BASE + "/rest/v1/rpc/log_app_error", {
       method: "POST", keepalive: true,
-      headers: { apikey: KEY, Authorization: "Bearer " + KEY, "Content-Type": "application/json" },
+      headers: { apikey: KEY, "Content-Type": "application/json" },
       body: JSON.stringify({ p: entry }),
     });
     return res.status < 500;
