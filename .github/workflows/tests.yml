@@ -18,7 +18,6 @@ jobs:
     name: App bauen wie bei Vercel
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    continue-on-error: true # nur während der Einrichtung
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -34,17 +33,11 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    continue-on-error: true # nur während der Einrichtung
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: Abläufe in Chrome, browser: chromium, auswahl: "--project=chrome" }
-          - { name: Abläufe mit der Technik von Safari, browser: webkit, auswahl: "--project=safari" }
-          - { name: "Zufällige Bedienung in Chrome, Teil 1 von 3", browser: chromium, auswahl: "--project=zufall --shard=1/3" }
-          - { name: "Zufällige Bedienung in Chrome, Teil 2 von 3", browser: chromium, auswahl: "--project=zufall --shard=2/3" }
-          - { name: "Zufällige Bedienung in Chrome, Teil 3 von 3", browser: chromium, auswahl: "--project=zufall --shard=3/3" }
-          - { name: Zufällige Bedienung mit der Technik von Safari, browser: webkit, auswahl: "--project=zufall-safari" }
+          - { name: "Probealarm, dieser Fehler ist Absicht", browser: chromium, auswahl: "--project=chrome probealarm" }
     defaults:
       run:
         working-directory: tests

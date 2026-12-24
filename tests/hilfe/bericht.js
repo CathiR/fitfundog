@@ -1,10 +1,11 @@
 // Fasst einen Lauf auf Deutsch zusammen: im Terminal und auf GitHub auf der Seite des Laufs
 import fs from 'node:fs';
 import path from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { APP_VERSION } from './einstellungen.js';
 
 // Meldung ohne Farben, Leerzeilen und Wiederholungen, höchstens 14 Zeilen
-const kurz = (fehler) => (fehler.message || fehler.value || '').replace(/\u001b\[[\d;]*m/g, '').replace(/^Error: /, '').split('\n').filter((z, i, alle) => z.trim() && !alle.slice(0, i).includes(z)).slice(0, 14).join('\n');
+const kurz = (fehler) => stripVTControlCharacters(fehler.message || fehler.value || '').replace(/^Error: /, '').split('\n').filter((z, i, alle) => z.trim() && !alle.slice(0, i).includes(z)).slice(0, 14).join('\n');
 // Jede Prüfung ist ein Schritt der Art "expect". Was darin noch einmal geprüft wird, zählt nicht extra.
 const zaehle = (schritte) => schritte.reduce((summe, s) => summe + (s.category === 'expect' ? 1 : zaehle(s.steps)), 0);
 const mehrzahl = (n, eins, viele) => `${n} ${n === 1 ? eins : viele}`;
