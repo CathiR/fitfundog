@@ -33,13 +33,12 @@
           var parts = root.firstChild.children;
           for (var i = 0; i < 3; i++) parts[i].textContent = t[i];
           parts[2].onclick = function () { location.reload(); };
-          var base = "%VITE_SUPABASE_URL%", key = "%VITE_SUPABASE_ANON_KEY%";
+          var base = "%VITE_SUPABASE_URL%", key = "%VITE_SUPABASE_PUBLISHABLE_KEY%";
           if ("%PROD%" !== "true" || base.indexOf("http") !== 0) return;
           try {
             var x = new XMLHttpRequest();
             x.open("POST", base + "/rest/v1/rpc/log_app_error");
             x.setRequestHeader("apikey", key);
-            x.setRequestHeader("Authorization", "Bearer " + key);
             x.setRequestHeader("Content-Type", "application/json");
             x.send(JSON.stringify({ p: { kind: "start", area: "Start", role: "gast", practice: location.hostname.indexOf("animalbalance") !== -1 ? "animalbalance" : "fitfundog", message: message, device: navigator.userAgent } }));
           } catch (e) { /* Meldung ist nicht wichtig genug fuer einen weiteren Fehler */ }

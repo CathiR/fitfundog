@@ -8,7 +8,7 @@ import { setErrorContext, reportLoadError } from "./errorLog";
 
 // Praxis-Slug wird automatisch anhand der Domain erkannt
 const PRACTICE_SLUG = window.location.hostname.includes("animalbalance") ? "animalbalance" : "fitfundog";
-const APP_VERSION = "2026-12-22-110";
+const APP_VERSION = "2026-12-24-111";
 setErrorContext({ version: APP_VERSION, practice: PRACTICE_SLUG }); // steht in jeder Meldung des Fehlerprotokolls (seit 110)
 
 // Zeitlimit für Supabase-Anfragen beim Start (seit 081) — ohne hängt die App bei Server-Störungen endlos auf dem Ladebildschirm
