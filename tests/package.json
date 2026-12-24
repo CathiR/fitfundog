@@ -1,0 +1,14 @@
+{
+  "name": "fitfundog-tests",
+  "private": true,
+  "description": "Browsertests der App, Beschreibung in README.md",
+  "type": "module",
+  "scripts": {
+    "bauen": "node hilfe/baue.js",
+    "test": "node hilfe/baue.js && playwright test --project=chrome",
+    "zufall": "node hilfe/baue.js && playwright test --project=zufall"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0"
+  }
+}
