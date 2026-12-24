@@ -37,7 +37,7 @@ async function pruefePdf(app, name) {
   const inhalt = fs.readFileSync(await datei.path(), 'latin1');
   const seiten = (inhalt.match(/\/Type \/Page\b/g) || []).length;
   const noetig = Math.ceil(seite.hoehe / A4);
-  await pruefe('Die Datei hat den richtigen Namen', datei.suggestedFilename(), name);
+  await pruefe('Die Datei hat den richtigen Namen', datei.suggestedFilename().replaceAll('_', ' '), name); // die Technik von Safari macht unter Linux aus Leerzeichen Unterstriche
   await pruefe('Sie ist ein PDF mit Bildern', [inhalt.startsWith('%PDF-'), inhalt.includes('/Subtype /Image')], [true, true]);
   await pruefe('Sie hat so viele Seiten wie nötig', seiten >= noetig && seiten <= noetig + 1);
   return seite;
@@ -106,4 +106,22 @@ test('Auf dem Handy öffnet sich das Teilen-Menü', async ({ oeffne }) => {
   await pruefe('Der Knopf heißt dort anders', () => pdfKnopf(app).innerText(), 'PDF teilen / drucken');
   await pdfKnopf(app).click();
   await pruefe('Geteilt wird die PDF-Datei', () => app.seite.evaluate(() => window.geteilt), 'Uebungsplan Bello01.pdf application/pdf');
+});
+
+test('Druckansicht schließen, während das PDF entsteht', async ({ oeffne }) => {
+  // Das Programm für das PDF kommt erst an, wenn die Ansicht schon wieder zu ist
+  let angefragt = false, liefere;
+  const freigabe = new Promise((fertig) => { liefere = fertig; });
+  const app = await oeffne({
+    nachbau: vorbereitet(2), als: 'admin',
+    stoere: (kontext) => kontext.route('**/assets/html2canvas*', async (route) => { angefragt = true; await freigabe; await route.continue(); }),
+  });
+  app.erwarte(/^PDF-Ansicht: /);
+  await app.tippeAufKarte('Bello01', 'Übungsplan drucken');
+  await pruefe('Das PDF ist in Arbeit', () => angefragt);
+  await druck(app).locator('[data-pv="close"]').click();
+  liefere();
+  await app.ruhe(3000);
+  await pruefe('Die Druckansicht bleibt zu', await druck(app).count(), 0);
+  await bekannterFehler('Wer die Druckansicht schließt, während das PDF entsteht, hinterlässt einen Eintrag im Fehlerprotokoll (harmlos)', () => !app.meldungen().some((m) => m.startsWith('PDF-Ansicht')));
 });

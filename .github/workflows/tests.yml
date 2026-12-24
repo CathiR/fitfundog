@@ -39,8 +39,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Abläufe in Chrome, browser: chromium, auswahl: "--project=chrome" }
-          - { name: Abläufe mit der Technik von Safari, browser: webkit, auswahl: "--project=safari" }
+          - { name: Abläufe in Chrome, browser: chromium, auswahl: "--project=chrome --repeat-each=3" }
+          - { name: "Abläufe mit der Technik von Safari, Teil 1 von 2", browser: webkit, auswahl: "--project=safari --shard=1/2 --repeat-each=2" }
+          - { name: "Abläufe mit der Technik von Safari, Teil 2 von 2", browser: webkit, auswahl: "--project=safari --shard=2/2 --repeat-each=2" }
+          - { name: "Versuch: Zufall mit der Technik von Safari", browser: webkit, auswahl: "--project=zufall-safari zufall.spec" }
           - { name: "Zufällige Bedienung, Teil 1 von 3", browser: chromium, auswahl: "--project=zufall --shard=1/3" }
           - { name: "Zufällige Bedienung, Teil 2 von 3", browser: chromium, auswahl: "--project=zufall --shard=2/3" }
           - { name: "Zufällige Bedienung, Teil 3 von 3", browser: chromium, auswahl: "--project=zufall --shard=3/3" }

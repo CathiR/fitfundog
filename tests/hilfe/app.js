@@ -201,7 +201,7 @@ export const test = grundlage.extend({
         const anfrage = route.request();
         const { hostname } = new URL(anfrage.url());
         if (hostname === 'mock.localhost') return nachbau.bediene(route);
-        if (hostname.endsWith('.localhost')) return route.continue();
+        if (hostname.endsWith('.localhost') || anfrage.url().startsWith('blob:')) return route.continue(); // blob: Safari lädt so die Knöpfe unter einem Video
         if (anfrage.resourceType() === 'document') return route.fulfill({ contentType: 'text/html', body: 'Fremde Seite' });
         if (!ERLAUBTE_BILDER.includes(hostname)) app.fremde.push(anfrage.url());
         return anfrage.resourceType() === 'image' ? route.fulfill({ contentType: 'image/png', headers: { 'access-control-allow-origin': '*' }, body: nachbau.bild }) : route.abort();

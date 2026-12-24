@@ -3,10 +3,11 @@ import { APP_VERSION } from '../hilfe/einstellungen.js';
 import { Nachbau } from '../hilfe/supabase.js';
 import { test, pruefe } from '../hilfe/app.js';
 
-// Nichts davon darf im Fehlerprotokoll landen: Mail-Adressen, Tier- und Besitzernamen, Kennungen
-const PERSOENLICH = /@|%40|Bello|Abby|Muster|[0-9a-f]{8}-[0-9a-f]{4}-/i;
+// Nichts davon darf im Fehlerprotokoll landen: Mail-Adressen, Tier- und Besitzernamen, Kennungen.
+// Ein @ allein genügt nicht, Safari schreibt Programmstellen als name@http://…
+const PERSOENLICH = /(?:@|%40)[\w-]+\.|Bello|Abby|Muster|[0-9a-f]{8}-[0-9a-f]{4}-/i;
 const eintraege = (app, art) => app.nachbau.protokoll.filter((e) => !art || e.kind === art);
-const ohnePersoenliches = (liste) => !PERSOENLICH.test(JSON.stringify(liste));
+const persoenliches = (liste) => JSON.stringify(liste).match(PERSOENLICH)?.[0] ?? '';
 const warteschlange = (app) => app.seite.evaluate(() => JSON.parse(localStorage.getItem('app_error_queue') || '[]').length);
 const hakeAb = (app) => app.offeneKaestchen.first().click();
 
@@ -22,7 +23,7 @@ for (const [sprache, titel, knopf] of [['de', 'Da ist etwas schiefgelaufen', 'Ne
     await pruefe('mit einem Knopf zum Neuladen', () => app.knopf(knopf).count(), 1);
     const [eintrag, ...weitere] = eintraege(app, 'anzeige');
     await pruefe('Im Protokoll steht genau ein Eintrag mit Version und Praxis', [eintrag?.version, eintrag?.practice, weitere.length], [APP_VERSION, 'fitfundog', 0]);
-    await pruefe('Er enthält nichts Persönliches', ohnePersoenliches(eintraege(app)));
+    await pruefe('Er enthält nichts Persönliches', persoenliches(eintraege(app)), '');
 
     nachbau.db.exercises.forEach((u) => { if (typeof u.duration === 'object') u.duration = '5 Min'; });
     app.fehlerseiteErwartet = false;
@@ -56,7 +57,7 @@ for (const [was, antwort, muster] of [
 ]) test(`Notfallseite beim Start: ${was}`, async ({ oeffne }) => {
   const app = await oeffne({ stoere: (kontext) => kontext.route(PROGRAMMDATEI, (route) => route.fulfill(antwort)) });
   app.fehlerseiteErwartet = true;
-  app.erwarte(/zu alter Browser|App-Datei nicht geladen/);
+  app.erwarte(/zu alter Browser|App-Datei nicht geladen|not a valid JavaScript MIME type/);
   await app.zeigt('Statt einer weißen Seite erscheint eine Erklärung', /Die App konnte nicht geladen werden/);
   await pruefe('Der Grund steht im Protokoll', () => eintraege(app, 'start').map((e) => muster.test(e.message)), [true]);
 });
@@ -69,7 +70,7 @@ test('Ein Fehler ohne Folgen für die Anzeige', async ({ oeffne }) => {
     Promise.reject(new Error('Zweite Probe 44444444-0000-4000-8000-000000000001'));
   });
   await pruefe('Beide Fehler stehen mit der Version im Protokoll', () => eintraege(app, 'skript').map((e) => e.version), [APP_VERSION, APP_VERSION]);
-  await pruefe('ohne Mail-Adresse und Kennung', ohnePersoenliches(eintraege(app)));
+  await pruefe('ohne Mail-Adresse und Kennung', persoenliches(eintraege(app)), '');
   await app.zeigt('Die App läuft weiter', /DIESE WOCHE/);
 });
 
@@ -80,7 +81,7 @@ test('Derselbe Speicherfehler mehrmals hintereinander', async ({ oeffne }) => {
   for (let i = 0; i < 4; i++) { await hakeAb(app); await app.ruhe(); }
   const liste = eintraege(app);
   await pruefe('Es gibt nur einen Eintrag', liste.map((e) => [e.kind, e.role, !!e.area]), [['speichern', 'besitzer', true]]);
-  await pruefe('Er enthält nichts Persönliches', ohnePersoenliches(liste));
+  await pruefe('Er enthält nichts Persönliches', persoenliches(liste), '');
 });
 
 test('Ein falsches Passwort ist kein Fehler der App', async ({ oeffne }) => {

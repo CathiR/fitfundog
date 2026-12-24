@@ -40,6 +40,13 @@ export default class Bericht {
 
     const text = zeilen.join('\n').replace(/\n(?=### |\*\*)/g, '\n\n') + '\n';
     console.log('\n' + text);
-    if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, text + '\n');
+    if (!process.env.GITHUB_STEP_SUMMARY) return;
+    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, text + '\n');
+    // Im Protokoll des Laufs zusätzlich, was beim Fehler auf der Seite stand
+    for (const test of [...fehlgeschlagen, ...wacklig]) {
+      const datei = test.results.find((r) => r.status !== 'passed')?.attachments.find((a) => a.name === 'error-context')?.path;
+      const seite = datei && fs.existsSync(datei) && fs.readFileSync(datei, 'utf8').match(/```yaml\n([^]*?)\n```/)?.[1];
+      if (seite) console.log(`::group::Seite beim Fehler, ${name(test)}\n${seite.split('\n').slice(0, 150).join('\n')}\n::endgroup::`);
+    }
   }
 }

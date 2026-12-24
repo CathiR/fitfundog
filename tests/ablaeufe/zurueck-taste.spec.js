@@ -136,11 +136,15 @@ test('Zwei Fenster übereinander', async ({ oeffne }) => {
 test('Druckansicht', async ({ oeffne }) => {
   const app = await oeffne({ nachbau: vorbereitet(), als: 'admin' });
   const druck = app.seite.locator('#print-view');
-  await app.tippeAufKarte('Bello01', 'Übungsplan drucken');
+  const oeffneDruck = async () => {
+    await app.tippeAufKarte('Bello01', 'Übungsplan drucken');
+    await pruefe('Das PDF ist fertig', () => druck.locator('[data-pv="pdf"]').isEnabled(), true, 30_000); // früher schließen: siehe drucken.spec.js
+  };
+  await oeffneDruck();
   await pruefe('Die Druckansicht ist offen, mit einem Eintrag im Verlauf', async () => [await druck.count(), (await stand(app)).eintraege], [1, 1]);
   await taste(app);
   await pruefe('Die Taste schließt sie', async () => [await druck.count(), (await stand(app)).eintraege], [0, 0]);
-  await app.tippeAufKarte('Bello01', 'Übungsplan drucken');
+  await oeffneDruck();
   await druck.locator('[data-pv="close"]').click();
   await pruefe('Der Knopf schließt sie auch', async () => [await druck.count(), (await stand(app)).eintraege], [0, 0]);
 });
@@ -227,13 +231,14 @@ test('Scrollposition und Neuladen mit offenem Fenster', async ({ oeffne }) => {
   await pruefe('Die Taste schließt es, die App bleibt', async () => { const { fenster, app: da } = await stand(app); return [fenster, da]; }, [0, true]);
 });
 
-test('Schnelles Tippen', async ({ oeffne }) => {
+test('Schnelles Tippen', async ({ oeffne, browserName }) => {
   const app = await oeffne({ nachbau: vorbereitet(), als: 'admin', vorseite: true });
   await app.tippe('Vorschau');
   await app.seite.getByText(/^Übung F\d+/).first().click();
   await app.fenster.getByRole('button', { name: /Erledigt!|Zurücksetzen/ }).first().click();
   await pruefe('Zwei Fenster sind offen', () => stand(app), offen(2));
-  await app.seite.evaluate(() => { history.back(); history.back(); });
+  // Safari führt von zwei Aufrufen im selben Augenblick nur einen aus, dort liegen 50 Millisekunden dazwischen
+  await app.seite.evaluate((pause) => { history.back(); if (pause) setTimeout(() => history.back(), pause); else history.back(); }, browserName === 'webkit' ? 50 : 0);
   await pruefe('Zweimal schnell gedrückt schließt beide', () => stand(app), offen(0));
 
   await app.seite.evaluate(async () => {

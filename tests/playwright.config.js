@@ -20,5 +20,6 @@ export default defineConfig({
     { name: 'chrome', testIgnore: ZUFALL, use: { browserName: 'chromium' } },
     { name: 'zufall', testMatch: ZUFALL, use: { browserName: 'chromium' } },
     { name: 'safari', testIgnore: ZUFALL, use: { browserName: 'webkit' } },
+    { name: 'zufall-safari', testMatch: ZUFALL, use: { browserName: 'webkit' } },
   ],
 });

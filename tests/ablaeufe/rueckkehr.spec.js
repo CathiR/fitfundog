@@ -35,7 +35,8 @@ test('Ungespeicherte Praxis-Einstellungen überstehen die Rückkehr', async ({ o
   const praxis = nachbau.praxis('fitfundog');
   const oeffneEinstellungen = async () => {
     await app.tippe('Admin');
-    if (!await app.knopf('Einstellungen speichern').count()) await seite.getByText('App-Einstellungen').first().click(); // sonst klappt der Bereich zu
+    await seite.getByText('App-Einstellungen').first().waitFor();
+    if (!await app.knopf('Einstellungen speichern').count()) await seite.getByText('App-Einstellungen').first().click(); // steht er schon offen, klappt ein Tipp ihn zu
     await app.knopf('Einstellungen speichern').waitFor();
   };
   await oeffneEinstellungen();

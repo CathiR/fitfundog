@@ -35,7 +35,6 @@ test('Entwurf übersteht Reiterwechsel, Neuladen und App-Wechsel', async ({ oeff
   await schreibeBefund(app, 'Text');
   await app.tippe('Info');
   await app.tippe('Praxis');
-  if (!await app.knopf('Notizen').count()) await app.tippeAufKarte('Bello01', 'Befundung');
   await pruefe('Nach dem Wechsel des Reiters ist der Entwurf noch offen', await notizText(app, 0), 'Text 0');
 
   await app.tippe('Info');
