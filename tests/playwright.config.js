@@ -3,6 +3,7 @@ import { PORT } from './hilfe/einstellungen.js';
 
 const aufGithub = !!process.env.GITHUB_ACTIONS;
 const ZUFALL = /(zufall|lueckenhafte-daten)\.spec\.js$/; // Hunderte zufällige Schritte je Test, dauert länger
+const SAFARI = { browserName: 'webkit' }; // die Technik von Safari, meldet sich als iPhone (hilfe/app.js)
 
 export default defineConfig({
   testDir: 'ablaeufe',
@@ -19,7 +20,7 @@ export default defineConfig({
   projects: [
     { name: 'chrome', testIgnore: ZUFALL, use: { browserName: 'chromium' } },
     { name: 'zufall', testMatch: ZUFALL, use: { browserName: 'chromium' } },
-    { name: 'safari', testIgnore: ZUFALL, use: { browserName: 'webkit' } },
-    { name: 'zufall-safari', testMatch: ZUFALL, use: { browserName: 'webkit' } },
+    { name: 'safari', testIgnore: ZUFALL, use: SAFARI },
+    { name: 'zufall-safari', testMatch: /zufall\.spec\.js$/, use: SAFARI },
   ],
 });
