@@ -2,7 +2,7 @@
 // Empfängt Ersttermin-Webhooks von Squarespace Scheduling,
 // legt den Besitzer als Auth-User an und erstellt den Patienten-Eintrag.
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.119.2";
 
 // ── Feldnamen aus dem Squarespace Scheduling Webhook ──────────────────────────
 // Squarespace sendet diese Felder bei einem neuen Termin.
@@ -105,7 +105,7 @@ Deno.serve(async (req) => {
   // ── Supabase Admin-Client ─────────────────────────────────────────────────
   const supabase = createClient(
     Deno.env.get("SUPABASE_URL")!,
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+    JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS")!)["default"],
     { auth: { autoRefreshToken: false, persistSession: false } }
   );
 

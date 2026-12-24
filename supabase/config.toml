@@ -1,2 +1,6 @@
 [functions.squarespace-webhook]
 verify_jwt = false
+
+# Prueft selbst: nur mit x-cron-key vom Job send-push-reminders
+[functions.send-reminders]
+verify_jwt = false
