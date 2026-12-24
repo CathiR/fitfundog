@@ -5,6 +5,7 @@ import { pruefe } from './app.js';
 import { wuerfel } from './zufall.js';
 
 const SPAETER = '« vier Sekunden später »';
+const warte = (ms) => new Promise((fertig) => setTimeout(fertig, ms));
 
 // Abmelden und Konto löschen beenden den Durchlauf und haben eigene Tests
 const AUSGENOMMEN = 'abmelden|log out|cerrar ses|Konto löschen|delete account|eliminar cuenta';
@@ -16,6 +17,7 @@ const EINGABEN = {
 // Läuft vor dem Start der App und zählt, was noch unterwegs ist: Anfragen, Antworten und Schritte im Verlauf des Browsers
 export function zaehleOffenes() {
   window.offenes = 0;
+  window.eintraege = 0; // im Verlauf neu angelegt
   const zaehle = (tue) => async function (...angaben) {
     window.offenes++;
     try { return await tue.apply(this, angaben); } finally { window.offenes--; }
@@ -23,6 +25,8 @@ export function zaehleOffenes() {
   window.fetch = zaehle(window.fetch);
   for (const lies of ['text', 'json', 'blob', 'arrayBuffer']) Response.prototype[lies] = zaehle(Response.prototype[lies]);
   if (navigator.locks) navigator.locks.request = zaehle(navigator.locks.request); // damit stimmt sich die Anmeldung zwischen mehreren Tabs ab
+  const trageEin = history.pushState.bind(history);
+  history.pushState = (...angaben) => { window.eintraege++; trageEin(...angaben); };
   const gehe = history.go.bind(history);
   history.go = (schritte) => {
     window.offenes++;
@@ -97,13 +101,13 @@ function richteEin({ ausgenommen, eingaben, spaeter }) {
   const lasseVor = () => new Promise((fertig) => { const { port1, port2 } = new MessageChannel(); port1.onmessage = fertig; port2.postMessage(0); });
   const beruhige = window.beruhige = async () => { for (let still = 0; still < 12; still++) { if (window.offenes) still = 0; await lasseVor(); } };
   const kaputt = () => { const wurzel = document.getElementById('root'); return !wurzel?.children.length || !!wurzel.querySelector(':scope > [role="alert"]'); };
-  // Ein Schritt. Ergebnis: was bedient wurde, oder null, wenn die App abgestürzt ist
+  // Ein Schritt. Ergebnis: was bedient wurde und wie viele Einträge es im Verlauf schon gab, oder null, wenn die App abgestürzt ist
   window.zufallsschritt = async (wuerfe) => {
     await beruhige();
     if (kaputt()) return null;
     const bedientes = bediene(wuerfe);
     await beruhige();
-    return bedientes;
+    return { bedientes, eintraege: window.eintraege };
   };
 }
 
@@ -112,14 +116,21 @@ async function bedieneZufaellig(app, startzahl, schritte) {
   const { seite, nachbau } = app;
   const zufall = wuerfel(startzahl);
   const weg = [];
+  const eintraege = []; // wann sie im Verlauf entstanden sind
+  const safari = seite.context().browser().browserType().name() === 'webkit';
   nachbau.haltUhrAn();
   nachbau.versatz += 1000;
   await seite.clock.pauseAt(nachbau.uhr());
   await seite.evaluate(richteEin, { ausgenommen: AUSGENOMMEN, eingaben: EINGABEN, spaeter: SPAETER });
   while (weg.length < schritte) {
-    const bedientes = await seite.evaluate((wuerfe) => window.zufallsschritt(wuerfe), Array.from({ length: 4 }, zufall));
-    if (bedientes === null) break;
+    const schritt = await seite.evaluate((wuerfe) => window.zufallsschritt(wuerfe), Array.from({ length: 4 }, zufall));
+    if (!schritt) break;
+    const { bedientes } = schritt;
     weg.push(bedientes);
+    // Safari nimmt in zehn Sekunden höchstens 100 neue Einträge an. So viele Fenster öffnet keine Person, also wartet der Test.
+    while (eintraege.length < schritt.eintraege) eintraege.push(Date.now());
+    const pause = eintraege.at(-90) + 10_500 - Date.now();
+    if (safari && pause > 0) await warte(pause);
     // Vier Sekunden vergehen in kleinen Stücken, damit der Browser mitkommt. Danach sind Meldungen wieder verschwunden.
     for (const ms of bedientes === SPAETER ? Array(8).fill(500) : [50]) {
       nachbau.versatz += ms;

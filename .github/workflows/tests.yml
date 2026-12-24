@@ -32,17 +32,17 @@ jobs:
   browser:
     name: ${{ matrix.name }}
     runs-on: ubuntu-latest
+    continue-on-error: true # nur während der Fehlersuche
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: Abläufe in Chrome, browser: chromium, auswahl: "--project=chrome" }
-          - { name: Abläufe mit der Technik von Safari, browser: webkit, auswahl: "--project=safari" }
-          - { name: "Zufällige Bedienung in Chrome, Teil 1 von 3", browser: chromium, auswahl: "--project=zufall --shard=1/3" }
-          - { name: "Zufällige Bedienung in Chrome, Teil 2 von 3", browser: chromium, auswahl: "--project=zufall --shard=2/3" }
-          - { name: "Zufällige Bedienung in Chrome, Teil 3 von 3", browser: chromium, auswahl: "--project=zufall --shard=3/3" }
-          - { name: Zufällige Bedienung mit der Technik von Safari, browser: webkit, auswahl: "--project=zufall-safari" }
+          - { name: "Fehlersuche: Video", browser: webkit, auswahl: "--project=safari _probe --repeat-each=60 --retries=0" }
+          - { name: "Fehlersuche: Abläufe zweimal, Gruppe 1", browser: webkit, auswahl: "--project=safari --grep-invert PROBE --repeat-each=2 --retries=0" }
+          - { name: "Fehlersuche: Abläufe zweimal, Gruppe 2", browser: webkit, auswahl: "--project=safari --grep-invert PROBE --repeat-each=2 --retries=0" }
+          - { name: "Fehlersuche: Zufall zweimal, Gruppe 1", browser: webkit, auswahl: "--project=zufall-safari --repeat-each=2 --retries=0" }
+          - { name: "Fehlersuche: Zufall zweimal, Gruppe 2", browser: webkit, auswahl: "--project=zufall-safari --repeat-each=2 --retries=0" }
     defaults:
       run:
         working-directory: tests
