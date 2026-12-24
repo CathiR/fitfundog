@@ -37,7 +37,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: "Probealarm, dieser Fehler ist Absicht", browser: chromium, auswahl: "--project=chrome probealarm" }
+          - { name: Abläufe in Chrome, browser: chromium, auswahl: "--project=chrome" }
+          - { name: Abläufe mit der Technik von Safari, browser: webkit, auswahl: "--project=safari" }
+          - { name: "Zufällige Bedienung in Chrome, Teil 1 von 3", browser: chromium, auswahl: "--project=zufall --shard=1/3" }
+          - { name: "Zufällige Bedienung in Chrome, Teil 2 von 3", browser: chromium, auswahl: "--project=zufall --shard=2/3" }
+          - { name: "Zufällige Bedienung in Chrome, Teil 3 von 3", browser: chromium, auswahl: "--project=zufall --shard=3/3" }
+          - { name: Zufällige Bedienung mit der Technik von Safari, browser: webkit, auswahl: "--project=zufall-safari" }
     defaults:
       run:
         working-directory: tests
