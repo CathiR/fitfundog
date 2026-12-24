@@ -10,6 +10,7 @@ import { TABELLEN } from './tabellen.js';
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': '*' };
 const BILD_1X1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const JWT = /^[\w-]+\.[\w-]+\.[\w-]+$/;
+const VIDEO = /\.(mp4|mov|webm)$/;
 const warte = (ms) => new Promise((fertig) => setTimeout(fertig, ms));
 
 // Mit dieser Meldung antwortet eine absichtliche Störung. Daran erkennt die Endkontrolle, welche Einträge im Fehlerprotokoll erwartet sind.
@@ -117,7 +118,8 @@ export class Nachbau {
 
   antworte(a) {
     try {
-      if (a.pfad.startsWith('/storage/v1/object/public/') && a.methode === 'GET') return { bild: this.bild };
+      // Videos lassen sich im Nachbau nicht laden: Sonst rutscht alles darunter ein Stück, und ein Tipp im selben Augenblick geht daneben
+      if (a.pfad.startsWith('/storage/v1/object/public/') && a.methode === 'GET') return VIDEO.test(a.pfad) ? { status: 404, json: { message: 'Object not found' } } : { bild: this.bild };
       if (a.kopf.apikey !== SUPABASE_KEY || (a.zutritt && a.zutritt !== SUPABASE_KEY && !JWT.test(a.zutritt))) {
         this.falscheSchluessel.push(`${a.methode} ${a.pfad}`);
         return { status: 401, json: { message: 'Invalid API key' } };
