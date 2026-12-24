@@ -1,0 +1,74 @@
+# Prüft die App nach jedem Hochladen von selbst im Browser. Beschreibung: tests/README.md
+name: Tests
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Kommt auf einem Branch schon der nächste Stand, bricht der alte Lauf ab. Auf main läuft jeder zu Ende.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  bau:
+    name: App bauen wie bei Vercel
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: true # nur während der Einrichtung
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24 # wie bei Vercel eingestellt
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Version und Schlüssel prüfen
+        run: node tests/hilfe/pruefe-bau.js
+
+  browser:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true # nur während der Einrichtung
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Abläufe in Chrome, browser: chromium, auswahl: "--project=chrome" }
+          - { name: Abläufe mit der Technik von Safari, browser: webkit, auswahl: "--project=safari" }
+          - { name: "Zufällige Bedienung, Teil 1 von 3", browser: chromium, auswahl: "--project=zufall --shard=1/3" }
+          - { name: "Zufällige Bedienung, Teil 2 von 3", browser: chromium, auswahl: "--project=zufall --shard=2/3" }
+          - { name: "Zufällige Bedienung, Teil 3 von 3", browser: chromium, auswahl: "--project=zufall --shard=3/3" }
+    defaults:
+      run:
+        working-directory: tests
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            tests/package-lock.json
+      - name: Pakete der App und der Tests holen
+        run: npm ci --prefix .. && npm ci
+      - name: Browser holen
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: App mit der Adresse der nachgebauten Datenbank bauen
+        run: npm run bauen
+      - name: Tests ausführen
+        run: npx playwright test ${{ matrix.auswahl }}
+      - name: Bilder und Aufzeichnungen der Fehler aufheben
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fehler-${{ strategy.job-index }}
+          path: tests/ergebnisse
+          retention-days: 14
+          if-no-files-found: ignore
