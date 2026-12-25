@@ -431,9 +431,9 @@ ${parts.footer}
         <button className="iBtn" aria-label="Zurück zur Übersicht" onClick={closeDraft} style={{ background: LIGHT }}><Ic name="close" size={14} color={MUTED} /></button>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontFamily: "'Playfair Display',serif", fontSize: 17, fontWeight: 700, color: DARK }}>{patient.name}</div>
-          <label style={{ fontFamily: font, fontSize: 12, color: MUTED, display: "flex", alignItems: "center", gap: 6 }}>
+          <label style={{ fontFamily: font, fontSize: 12, color: MUTED, display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 6px" }}>
             Befund vom
-            <input type="date" value={draft.assessed_on} onChange={(e) => update({ assessed_on: e.target.value || today() })} style={{ ...LIGHT_INPUT, fontFamily: font, fontSize: 12, color: DARK, border: `1px solid ${BORDER}`, borderRadius: 6, padding: "2px 4px" }} />
+            <input type="date" value={draft.assessed_on} onChange={(e) => update({ assessed_on: e.target.value || today() })} style={{ ...LIGHT_INPUT, fontFamily: font, fontSize: 16, color: DARK, border: `1px solid ${BORDER}`, borderRadius: 6, padding: "2px 4px", maxWidth: "100%", boxSizing: "border-box" }} />
           </label>
         </div>
         <button className="btn" onClick={save} disabled={saving} style={{ background: dirty ? DARK : LIGHT, color: dirty ? "white" : DARK, borderRadius: 10, padding: "9px 14px", fontFamily: font, fontSize: 13, fontWeight: 700 }}>{saving ? "Speichert..." : dirty ? "Speichern" : "Gespeichert"}</button>
@@ -485,14 +485,14 @@ ${parts.footer}
             return (
               <label key={f.key} style={{ display: "flex", flexDirection: "column", gap: 6, fontFamily: font, fontSize: 14, fontWeight: 700, color: "#102828" }}>
                 <span style={{ display: "flex", justifyContent: "space-between", gap: 8 }}><span>{f.label}</span><span style={{ fontSize: 11, color: missing ? "#A8401A" : MUTED }}>Pflichtfeld</span></span>
-                <textarea rows={3} value={draft[f.key]} placeholder={f.ph} onChange={(e) => update({ [f.key]: e.target.value })} style={{ ...LIGHT_INPUT, fontFamily: font, fontSize: 15, fontWeight: 400, color: "#102828", border: `1.5px solid ${missing ? "#A8401A" : BORDER}`, borderRadius: 12, padding: "10px 12px", resize: "vertical", background: "white" }} />
+                <textarea rows={3} value={draft[f.key]} placeholder={f.ph} onChange={(e) => update({ [f.key]: e.target.value })} style={{ ...LIGHT_INPUT, fontFamily: font, fontSize: 16, fontWeight: 400, color: "#102828", border: `1.5px solid ${missing ? "#A8401A" : BORDER}`, borderRadius: 12, padding: "10px 12px", resize: "vertical", background: "white" }} />
                 {missing && <span style={{ fontSize: 12, fontWeight: 500, color: "#A8401A" }}>Pflichtfeld, bitte ausfüllen</span>}
               </label>
             );
           })}
           <label style={{ display: "flex", flexDirection: "column", gap: 6, fontFamily: font, fontSize: 14, fontWeight: 700, color: "#102828", background: LIGHT, borderRadius: 14, padding: 12 }}>
             <span style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}><span>Interne Notizen</span><span style={{ fontSize: 11, color: DARK }}>Nicht im Bericht</span></span>
-            <textarea rows={3} value={draft.internal_notes} placeholder="Nur für dich, z. B. Verhalten, Abrechnung, Rücksprache Tierarzt" onChange={(e) => update({ internal_notes: e.target.value })} style={{ ...LIGHT_INPUT, fontFamily: font, fontSize: 15, fontWeight: 400, color: "#102828", border: `1.5px solid ${BORDER}`, borderRadius: 12, padding: "10px 12px", resize: "vertical", background: "white" }} />
+            <textarea rows={3} value={draft.internal_notes} placeholder="Nur für dich, z. B. Verhalten, Abrechnung, Rücksprache Tierarzt" onChange={(e) => update({ internal_notes: e.target.value })} style={{ ...LIGHT_INPUT, fontFamily: font, fontSize: 16, fontWeight: 400, color: "#102828", border: `1.5px solid ${BORDER}`, borderRadius: 12, padding: "10px 12px", resize: "vertical", background: "white" }} />
           </label>
         </>)}
 
@@ -563,7 +563,7 @@ ${parts.footer}
             </div>
             <label style={{ display: "flex", flexDirection: "column", gap: 6 }}>
               {label("Notiz (optional)")}
-              <textarea rows={2} value={form.note} placeholder="z. B. fester als die Gegenseite" onChange={(e) => setForm({ ...form, note: e.target.value })} style={{ ...LIGHT_INPUT, fontFamily: font, fontSize: 15, color: "#102828", border: `1px solid ${BORDER}`, borderRadius: 12, padding: "10px 12px", resize: "vertical" }} />
+              <textarea rows={2} value={form.note} placeholder="z. B. fester als die Gegenseite" onChange={(e) => setForm({ ...form, note: e.target.value })} style={{ ...LIGHT_INPUT, fontFamily: font, fontSize: 16, color: "#102828", border: `1px solid ${BORDER}`, borderRadius: 12, padding: "10px 12px", resize: "vertical" }} />
             </label>
             <div style={{ display: "flex", gap: 8 }}>
               <button className="btn" onClick={() => setSheetRegion(null)} style={{ flex: 1, minHeight: 48, borderRadius: 12, border: `1.5px solid ${DARK}`, color: DARK, fontFamily: font, fontSize: 15, fontWeight: 700 }}>Abbrechen</button>

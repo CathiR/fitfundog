@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { APPORDNER } from '../hilfe/einstellungen.js';
 import { Nachbau } from '../hilfe/supabase.js';
-import { test, pruefe, bekannterFehler } from '../hilfe/app.js';
+import { test, pruefe } from '../hilfe/app.js';
 
 const A4 = 1123; // Höhe einer Seite in Punkten, die App rechnet das PDF in doppelter Größe
 const IPHONE_GRENZE = 16_777_216; // größtes Bild in Bildpunkten, das iPhones bis iOS 17 verarbeiten
@@ -65,13 +65,18 @@ for (const [sprache, name, muster] of [['en', 'Exercise Plan Bello01.pdf', /S T 
   });
 }
 
-test('Übungsplan einer Praxis ohne Webseite und Mailadresse', async ({ oeffne }) => {
+test('Pläne einer Praxis ohne Webseite und Mailadresse', async ({ oeffne }) => {
   const nachbau = vorbereitet(2);
   Object.assign(nachbau.praxis('animalbalance'), { website_url: null, contact_email: null, contact_phone: null, booking_url: null, app_url: null, logo_url: null, logo_dark_url: null });
   const app = await oeffne({ nachbau, praxis: 'animalbalance', als: 'admin' });
   await app.tippeAufKarte('Abby01', 'Übungsplan drucken');
-  const { text } = await pruefePdf(app, 'Uebungsplan Abby01.pdf');
-  await bekannterFehler('Fehlen Webseite und Mailadresse einer Praxis, stehen auf dem Übungsplan „undefined“ und „null“', () => !/undefined|null/.test(text));
+  const uebungsplan = await pruefePdf(app, 'Uebungsplan Abby01.pdf');
+  await pruefe('Auf dem Übungsplan fehlt kein Text', /undefined|null/.test(uebungsplan.text), false);
+  await druck(app).locator('[data-pv="close"]').click();
+  await app.tippe('Pläne');
+  await app.seite.locator('button[title="Plan drucken"]').first().click();
+  const behandlungsplan = await pruefePdf(app, 'Behandlungsplan- Plan 1.pdf');
+  await pruefe('Auf dem Behandlungsplan auch nicht', /undefined|null/.test(behandlungsplan.text), false);
 });
 
 test('Behandlungsplan drucken', async ({ oeffne }) => {
@@ -116,12 +121,11 @@ test('Druckansicht schließen, während das PDF entsteht', async ({ oeffne }) =>
     nachbau: vorbereitet(2), als: 'admin',
     stoere: (kontext) => kontext.route('**/assets/html2canvas*', async (route) => { angefragt = true; await freigabe; await route.continue(); }),
   });
-  app.erwarte(/^PDF-Ansicht: /);
   await app.tippeAufKarte('Bello01', 'Übungsplan drucken');
   await pruefe('Das PDF ist in Arbeit', () => angefragt);
   await druck(app).locator('[data-pv="close"]').click();
   liefere();
   await app.ruhe(3000);
   await pruefe('Die Druckansicht bleibt zu', await druck(app).count(), 0);
-  await bekannterFehler('Wer die Druckansicht schließt, während das PDF entsteht, hinterlässt einen Eintrag im Fehlerprotokoll (harmlos)', () => !app.meldungen().some((m) => m.startsWith('PDF-Ansicht')));
+  await pruefe('Im Fehlerprotokoll steht nichts', app.meldungen(), []);
 });

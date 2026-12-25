@@ -73,6 +73,10 @@ export class Nachbau {
     tier.survey_type = 'mobility';
     this.db.outcome_surveys = this.db.outcome_surveys.filter((c) => c.patient_id !== tier.id);
   }
+  // Das Gerät aus mitPush() in app.js bekommt Erinnerungen, um 18:30 Uhr
+  meldePushAn(wer, praxis = 'fitfundog') {
+    return this.fuegeEin('push_subscriptions', { user_id: this.konto(wer, praxis).id, practice_id: this.praxis(praxis).id, endpoint: 'https://push.example/1', p256dh: 'x', auth: 'x', reminder_time: '18:30:00' });
+  }
 
   // Stört passende Anfragen, zum Beispiel stoere('GET', 'exercise_logs'). Rückgabe: Funktion, die die Störung wieder aufhebt.
   // mal = nur so oft, art = "fehler" (Server antwortet mit Fehler), "netz" (keine Verbindung) oder "verloren" (gespeichert, aber die Antwort kommt nicht an)
@@ -118,7 +122,7 @@ export class Nachbau {
 
   antworte(a) {
     try {
-      // Videos lassen sich im Nachbau nicht laden: Sonst rutscht alles darunter ein Stück, und ein Tipp im selben Augenblick geht daneben
+      // Videos lassen sich im Nachbau nicht laden. Ihr Platz ist trotzdem da, das prüfen besitzer.spec.js und praxis.spec.js
       if (a.pfad.startsWith('/storage/v1/object/public/') && a.methode === 'GET') return VIDEO.test(a.pfad) ? { status: 404, json: { message: 'Object not found' } } : { bild: this.bild };
       if (a.kopf.apikey !== SUPABASE_KEY || (a.zutritt && a.zutritt !== SUPABASE_KEY && !JWT.test(a.zutritt))) {
         this.falscheSchluessel.push(`${a.methode} ${a.pfad}`);

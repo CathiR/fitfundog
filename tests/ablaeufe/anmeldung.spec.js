@@ -2,7 +2,7 @@
 import { APP_VERSION } from '../hilfe/einstellungen.js';
 import { PRAXEN, PRAXISNAMEN } from '../hilfe/daten.js';
 import { Nachbau } from '../hilfe/supabase.js';
-import { test, pruefe, bekannterFehler } from '../hilfe/app.js';
+import { test, pruefe } from '../hilfe/app.js';
 
 const neuesPasswort = (app) => app.seite.locator('input[autocomplete="new-password"]');
 async function speicherePasswort(app, passwort, wiederholung = passwort) {
@@ -36,7 +36,9 @@ for (const praxis of PRAXISNAMEN) {
     const { access_token, refresh_token, expires_at } = nachbau.sitzung(nachbau.konto('besitzer 4', praxis));
     const app = await oeffne({ praxis, nachbau, pfad: `/#access_token=${access_token}&refresh_token=${refresh_token}&expires_in=3600&expires_at=${expires_at}&token_type=bearer&type=recovery` });
     await pruefe('Die Seite für ein neues Passwort erscheint', () => neuesPasswort(app).count(), 2);
+    const bestaetigt = app.seite.getByText('Passwort gesetzt!').waitFor().then(() => true, () => false);
     await speicherePasswort(app, 'NeuesPasswort2');
+    await pruefe('Die Bestätigung ist zu sehen', await bestaetigt);
     await pruefe('Danach erscheint die Anmeldung', () => app.seite.locator('input[type=email]').count(), 1);
     await app.anmelden(nachbau.konto('besitzer 4', praxis).email, 'NeuesPasswort2');
     await app.zeigt('Das neue Passwort gilt', new RegExp(PRAXEN[praxis].tier + '04'));
@@ -91,9 +93,59 @@ test('Pflicht zum neuen Passwort bei der ersten Anmeldung', async ({ oeffne }) =
   await pruefe('Die Pflicht ist aufgehoben', konto.user_metadata.must_change_password, false);
 });
 
+const KEIN_ABMELDEN = /Abmelden hat nicht geklappt: keine Verbindung zum Server/;
+
 test('Abmelden ohne Netz', async ({ oeffne }) => {
   const app = await oeffne({ als: 'besitzer 4' });
-  app.nachbau.stoere('POST', 'logout', { art: 'netz' });
+  const behebe = app.nachbau.stoere('POST', 'logout', { art: 'netz' });
   await app.abmelden();
-  await bekannterFehler('Abmelden ohne Netz tut nichts und gibt keinen Hinweis', async () => (await app.seite.locator('input[type=email]').count()) === 1 || /konnte nicht|Verbindung|erneut/i.test(await app.text()));
+  await app.zeigt('Die App sagt, dass die Verbindung fehlt', KEIN_ABMELDEN);
+  await app.zeigt('Der Besitzer ist noch angemeldet', /Bello04/);
+  behebe();
+  await app.seite.getByText(KEIN_ABMELDEN).locator('xpath=..').getByRole('button').click(); // die Meldung liegt über dem Knopf zum Abmelden
+  await app.abmelden();
+  await pruefe('Mit Netz klappt es', () => app.seite.locator('input[type=email]').count(), 1);
+});
+
+test('Pflicht zum neuen Passwort: Abmelden ohne Netz', async ({ oeffne }) => {
+  const nachbau = new Nachbau();
+  nachbau.konto('besitzer 4').user_metadata.must_change_password = true;
+  const app = await oeffne({ nachbau, als: 'besitzer 4' });
+  await pruefe('Die Seite für ein neues Passwort erscheint', () => neuesPasswort(app).count(), 2);
+  const behebe = nachbau.stoere('POST', 'logout', { art: 'netz' });
+  await app.tippe('Abmelden');
+  await app.zeigt('Die App sagt, dass die Verbindung fehlt', KEIN_ABMELDEN);
+  behebe();
+  await app.tippe('Abmelden');
+  await pruefe('Mit Netz klappt es', () => app.seite.locator('input[type=email]').count(), 1);
+});
+
+test('Anmelden ohne Netz oder bei gestörtem Server', async ({ oeffne }) => {
+  const nachbau = new Nachbau();
+  const { email } = nachbau.konto('besitzer 4');
+  const app = await oeffne({ nachbau });
+  for (const [name, stoerung, muster] of [
+    ['Ohne Netz', { art: 'netz' }, /Keine Verbindung\. Bitte prüfe dein Internet/],
+    ['Server überlastet', { status: 503 }, /Die Anmeldung ist gerade nicht erreichbar/],
+    ['Fehler im Server', { status: 500 }, /Die Anmeldung ist gerade nicht erreichbar/],
+  ]) {
+    const behebe = nachbau.stoere('POST', 'token', stoerung);
+    await app.anmelden(email);
+    await app.zeigt(`${name}: Die App nennt den Grund`, muster);
+    await app.zeigtNicht(`${name}: Email und Passwort sind nicht schuld`, /Email und Passwort prüfen/);
+    behebe();
+  }
+  await app.anmelden(email);
+  await app.zeigt('Danach klappt die Anmeldung', /Bello04/);
+});
+
+test('Passwort vergessen ohne Netz', async ({ oeffne }) => {
+  const app = await oeffne();
+  await app.seite.locator('input[type=email]').fill('besitzerf4@example.org');
+  const behebe = app.nachbau.stoere('POST', 'recover', { art: 'netz' });
+  await app.tippe('Passwort vergessen?');
+  await app.zeigt('Die App sagt, dass die Verbindung fehlt', /Keine Verbindung\. Bitte prüfe dein Internet/);
+  behebe();
+  await app.tippe('Passwort vergessen?');
+  await app.zeigt('Mit Netz geht die Mail raus', /Reset-Email gesendet/);
 });

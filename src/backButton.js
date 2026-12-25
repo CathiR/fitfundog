@@ -19,7 +19,8 @@ function sync() {
   timer = null;
   if (ownMove) return; // erst abwarten, danach laeuft sync noch einmal
   try {
-    while (depth < layers.length) window.history.pushState({ appLayer: ++depth }, "");
+    // depth erst nach dem Eintrag erhöhen: Lehnt der Browser ihn ab, ginge "Schließen" sonst einen Schritt zu weit zurück (seit 112)
+    while (depth < layers.length) { window.history.pushState({ appLayer: depth + 1 }, ""); depth++; }
     if (depth > layers.length) {
       const back = layers.length - depth;
       ownMove = setTimeout(settle, 700); // falls der Browser kein popstate meldet

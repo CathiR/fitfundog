@@ -133,8 +133,8 @@ export function openPrintView(html, { title } = {}) {
       btn.disabled = false; btn.style.opacity = "1";
       fit();
     } catch (e) {
+      if (!alive) return; // Ansicht schon geschlossen, dann scheitert das PDF ohne Folgen (seit 112)
       reportException("pdf", e, "PDF-Ansicht");
-      if (!alive) return;
       btn.textContent = "PDF konnte nicht erstellt werden";
       hint.textContent = "Bitte erneut versuchen. Fehler: " + (e?.message || e);
     }

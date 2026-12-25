@@ -4,7 +4,7 @@ import { PRAXEN } from '../hilfe/daten.js';
 import { Nachbau } from '../hilfe/supabase.js';
 import { TABELLEN } from '../hilfe/tabellen.js';
 import { wuerfel } from '../hilfe/zufall.js';
-import { test, bekannterFehler } from '../hilfe/app.js';
+import { test } from '../hilfe/app.js';
 import { pruefeAufAbsturz, zaehleOffenes } from '../hilfe/zufallsbedienung.js';
 
 const KANN_LEER_SEIN = Object.entries(TABELLEN).flatMap(([tabelle, { spalten, pflicht }]) => spalten.filter((s) => s !== 'id' && !pflicht.includes(s)).map((spalte) => [tabelle, spalte]));
@@ -43,15 +43,12 @@ for (const [praxis, rolle, startzahlen] of [['fitfundog', 'Praxis', [51, 52, 53,
   });
 }
 
-// Die Spalten mit den übersetzten Schritten nehmen auch einfachen Text an. Der Bestand ist in Ordnung.
+// Die Spalten mit den übersetzten Schritten nehmen auch einfachen Text an, dann gelten die deutschen Schritte. Der Bestand ist in Ordnung.
 test('Besitzer: Übersetzte Schritte sind keine Liste', async ({ oeffne }) => {
   const nachbau = new Nachbau();
   nachbau.ohnePhasen();
-  for (const uebung of nachbau.db.exercises) uebung.instructions_en = 'kein Array';
+  for (const uebung of nachbau.db.exercises) Object.assign(uebung, { instructions: ['Schritt 1: Probe'], instructions_en: 'kein Array' });
   const app = await oeffne({ nachbau, als: 'besitzer 3', sprache: 'en-US' });
-  app.fehlerseiteErwartet = true;
-  app.erwarte(/map is not a function/);
   await app.seite.getByText(/^Exercise \d+/).first().click();
-  await app.ruhe();
-  await bekannterFehler('Sind die übersetzten Schritte einer Übung keine Liste, stürzt ihr Fenster ab', async () => !await app.kaputt());
+  await app.zeigt('Statt der Übersetzung stehen die deutschen Schritte da', /Schritt 1: Probe/);
 });

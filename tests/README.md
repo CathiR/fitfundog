@@ -31,15 +31,16 @@ Nur einen Teil: `npx playwright test --project=chrome befundung`. Geänderten Co
 | Datei in `ablaeufe` | Inhalt |
 |---|---|
 | `anmeldung` | Anmelden, Abmelden, neues Passwort, Passwort vergessen, Wechsel der Person am selben Gerät |
-| `rueckkehr` | Rückkehr aus einer anderen App: Einstellungen, Mail-Vorlage und gewähltes Tier bleiben, wie sie waren |
+| `rueckkehr` | Rückkehr aus einer anderen App: Einstellungen, Mail-Vorlage und gewähltes Tier bleiben, wie sie waren, Neuigkeiten kommen dazu |
 | `praxis` | Tiere und Logins anlegen und löschen, Übungen und Pläne zuweisen, auch ohne Netz |
 | `befundung` | Entwürfe, Speichern mit Störungen, kein doppelter und kein verlorener Befund |
 | `vorschau` | Vorschau der Besitzer-Ansicht: Speichern erst nach Rückfrage |
-| `besitzer` | Abhaken, Rückmeldung, Mobilitäts-Check, Sprache |
+| `besitzer` | Abhaken, Filter, Rückmeldung, Mobilitäts-Check, Neuigkeiten, Erinnerungszeit, Konto löschen, Sprache |
 | `datum` | Jahreswechsel, Zeitumstellung, Schalttag, Wochenwechsel um Mitternacht |
 | `drucken` | Druckansicht und PDF für Übungsplan, Behandlungsplan und Befund |
 | `zurueck-taste` | Zurück-Taste von Android schließt jedes Fenster, statt die App zu verlassen |
-| `schmale-anzeige` | Kleine Handys mit 320 Punkten Breite |
+| `schmale-anzeige` | Kleine Handys mit 320 Punkten Breite, Schriftgröße der Eingabefelder |
+| `texte` | Wörter, die in der App nicht vorkommen sollen |
 | `ladefehler` | Jede Abfrage fällt einmal aus: Hinweis statt leerer Anzeige |
 | `fehlerseite` | Fehlerseite statt weißer Seite, Fehlerprotokoll |
 | `zufall` | Hunderte zufällige Schritte je Weg, die App darf nie abstürzen |

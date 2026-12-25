@@ -1,7 +1,7 @@
 // Zurück-Taste (Android, Wischgeste, Browser): Sie schließt immer das oberste Fenster.
 // Erst wenn nichts mehr offen ist, verlässt sie die App, und zwar beim ersten Druck.
 import { Nachbau } from '../hilfe/supabase.js';
-import { test, pruefe, bekannterFehler, VORSEITE } from '../hilfe/app.js';
+import { test, pruefe, VORSEITE } from '../hilfe/app.js';
 
 function vorbereitet() {
   const nachbau = new Nachbau();
@@ -263,5 +263,5 @@ test('Der Browser nimmt keinen Eintrag mehr an', async ({ oeffne }) => {
   await pruefe('Ein Fenster öffnet sich trotzdem', () => stand(app), offen(1, 0));
   await app.fenster.getByRole('button').first().click();
   await app.ruhe(900);
-  await bekannterFehler('Öffnet jemand in Safari mehr als 100 Fenster in zehn Sekunden, verlässt der Knopf zum Schließen die App. Von Hand ist das nicht zu schaffen', () => new URL(app.seite.url()).pathname !== VORSEITE);
+  await pruefe('Der Knopf schließt es, und die App bleibt', () => stand(app), offen(0));
 });

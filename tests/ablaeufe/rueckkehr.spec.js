@@ -1,6 +1,6 @@
 // Rückkehr in die App: höchstens einmal pro Minute neu laden, Auswahl und Eingaben bleiben stehen
 import { Nachbau } from '../hilfe/supabase.js';
-import { test, pruefe } from '../hilfe/app.js';
+import { test, pruefe, mitPush } from '../hilfe/app.js';
 
 const MINUTE = 61_000;
 async function kehreNachEinerMinuteZurueck(app) {
@@ -117,18 +117,43 @@ test('Neue Woche: Die Rückkehr lädt genau einmal', async ({ oeffne }) => {
 
 test('Push-Anmeldung dieses Geräts wird beim Start geprüft', async ({ oeffne }) => {
   const nachbau = new Nachbau();
-  const praxis = nachbau.praxis('fitfundog');
-  nachbau.fuegeEin('push_subscriptions', { user_id: nachbau.konto('besitzer 4').id, practice_id: praxis.id, endpoint: 'https://push.example/1', p256dh: 'x', auth: 'x', reminder_time: '18:30:00' });
-  // Der Browser im Test kennt keine Push-Nachrichten, deshalb eine nachgebaute Anmeldung
-  const app = await oeffne({
-    nachbau, als: 'besitzer 4', vorher: () => {
-      const anmeldung = { endpoint: 'https://push.example/1', getKey: () => new ArrayBuffer(8), unsubscribe: async () => true };
-      const dienst = { pushManager: { getSubscription: async () => anmeldung, subscribe: async () => anmeldung }, active: {}, addEventListener() {} };
-      Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { ready: Promise.resolve(dienst), register: async () => dienst, addEventListener() {}, getRegistration: async () => dienst } });
-      window.PushManager = function () {};
-    },
-  });
+  nachbau.meldePushAn('besitzer 4');
+  const app = await oeffne({ nachbau, als: 'besitzer 4', vorher: mitPush });
   await pruefe('Der Stand wird beim Server erfragt', () => nachbau.gezaehlt('GET', 'push_subscriptions') >= 1);
   await app.tippe('Profil');
-  await app.zeigt('Das Profil zeigt die Erinnerungen als eingeschaltet', /Erinnerungen deaktivieren|Erinnerungen ausschalten|18:30/);
+  await app.zeigt('Das Profil zeigt die Erinnerungen als eingeschaltet', /Erinnerungen deaktivieren/);
+});
+
+const roterPunkt = (app) => app.seite.locator('button[aria-label="Neuigkeiten"] > span').count();
+
+test('Neuigkeiten erscheinen auch bei der Rückkehr', async ({ oeffne }) => {
+  const app = await oeffne({ als: 'besitzer 4' });
+  const { nachbau } = app;
+  await pruefe('Eine ungelesene Neuigkeit hat einen roten Punkt', () => roterPunkt(app), 1);
+  await app.tippe('Neuigkeiten');
+  await app.zeigt('Sie lässt sich öffnen', /Text der Neuigkeit/);
+  await app.fenster.getByRole('button').first().click();
+  await pruefe('Danach ist der Punkt weg', () => roterPunkt(app), 0);
+
+  await app.vergeht(MINUTE);
+  nachbau.fuegeEin('practice_news', { practice_id: nachbau.praxis('fitfundog').id, title: 'Urlaub', body: 'Die Praxis ist zu.', push: false });
+  await app.wechsleWegUndZurueck();
+  await pruefe('Eine neue Meldung der Praxis ist nach der Rückkehr zu sehen', () => roterPunkt(app), 1);
+  await app.tippe('Neuigkeiten');
+  await app.zeigt('Sie steht im Fenster', /Urlaub/);
+});
+
+test('Gelesene Neuigkeiten bleiben gelesen, auch während einer Aktualisierung', async ({ oeffne }) => {
+  const app = await oeffne({ als: 'besitzer 4' });
+  const { nachbau, seite } = app;
+  await pruefe('Eine ungelesene Neuigkeit hat einen roten Punkt', () => roterPunkt(app), 1);
+  await app.vergeht(MINUTE);
+  nachbau.verzoegerung = 700;
+  const angefragt = seite.waitForRequest(/news_seen/);
+  await app.wechsleWegUndZurueck({ warten: false });
+  await angefragt;
+  await app.tippe('Neuigkeiten');
+  await app.ruhe(1000);
+  nachbau.verzoegerung = 0;
+  await pruefe('Der Punkt kommt nicht zurück', await roterPunkt(app), 0);
 });

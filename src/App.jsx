@@ -8,7 +8,7 @@ import { setErrorContext, reportLoadError } from "./errorLog";
 
 // Praxis-Slug wird automatisch anhand der Domain erkannt
 const PRACTICE_SLUG = window.location.hostname.includes("animalbalance") ? "animalbalance" : "fitfundog";
-const APP_VERSION = "2026-12-24-111";
+const APP_VERSION = "2026-12-25-112";
 setErrorContext({ version: APP_VERSION, practice: PRACTICE_SLUG }); // steht in jeder Meldung des Fehlerprotokolls (seit 110)
 
 // Zeitlimit für Supabase-Anfragen beim Start (seit 081) — ohne hängt die App bei Server-Störungen endlos auf dem Ladebildschirm
@@ -71,12 +71,13 @@ const PatientCard = ({ p, userEmail, info, patExs, onPrint, onMail, onEdit, onDe
   return (
     <div className="card" style={{padding:"13px 14px 12px"}}>
       {/* Zeile 1: Avatar + Name + Buttons */}
-      <div style={{display:"flex",gap:10,alignItems:"center"}}>
+      {/* Passt der Name nicht neben die Knöpfe, stehen sie eine Zeile tiefer (seit 112) */}
+      <div style={{display:"flex",flexWrap:"wrap",gap:"6px 10px",alignItems:"center"}}>
         <div style={{width:38,height:38,borderRadius:10,background:LIGHT,display:"flex",alignItems:"center",justifyContent:"center",fontSize:20,flexShrink:0}}>{p.avatar||"🐕"}</div>
-        <div style={{flex:1,minWidth:0}}>
-          <div style={{fontFamily:"'Playfair Display',serif",fontSize:15,fontWeight:700,color:"#102828",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>{p.name}</div>
+        <div style={{flex:"1 0 auto",maxWidth:"calc(100% - 48px)"}}>
+          <div style={{fontFamily:"'Playfair Display',serif",fontSize:15,fontWeight:700,color:"#102828",overflowWrap:"anywhere"}}>{p.name}</div>
         </div>
-        <div style={{display:"flex",gap:4,flexShrink:0}}>
+        <div style={{display:"flex",gap:4,flexShrink:0,marginLeft:"auto"}}>
           {info.count>0&&<button className="iBtn" title="Verlauf anzeigen" onClick={onHistory} style={{background:LIGHT}}><Icon name="chart" size={13} color={DARK}/></button>}
           <button className="iBtn" title="Befundung" aria-label="Befundung" onClick={onBefund} style={{background:"#F6E6E2"}}><Icon name="paw" size={13} color="#A8401A"/></button>
           <button className="iBtn" title="Übungsplan drucken" onClick={onPrint} style={{background:"#E8F5E9"}}><Icon name="print" size={13} color="#2E7D32"/></button>
@@ -347,7 +348,7 @@ const VideoUploadField = ({ id, value, uploading, onUpload, onRemove }) => {
   return (
     <div style={{marginTop:8}}>
       {isOwn && (
-        <video src={value} controls playsInline preload="metadata" muted style={{width:"100%",borderRadius:10,background:"#102828",maxHeight:200,display:"block",marginBottom:8}}/>
+        <video src={value} controls playsInline preload="metadata" muted style={{width:"100%",borderRadius:10,background:"#102828",height:200,display:"block",marginBottom:8}}/>
       )}
       <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
         <input id={id} type="file" accept="video/mp4,video/quicktime,video/webm" style={{display:"none"}}
@@ -531,6 +532,9 @@ const Missing = ({ items }) => {
   if (!m.length) return null;
   return <div style={{fontFamily:"'DM Sans',sans-serif",fontSize:12,color:MUTED,textAlign:"center"}}>Es fehlt noch: {m.join(", ")}</div>;
 };
+// Was für ein neues Login noch fehlt (seit 112). optional: Bleibt beides leer, entsteht das Tier ohne Login
+const missingLogin = (email, password, optional) =>
+  optional && !(email||"").trim() && !password ? [] : [!(email||"").trim() && "Email", (password||"").length < 6 && "Passwort (mind. 6 Zeichen)"].filter(Boolean);
 
 // ── Custom Select with visible arrow ──
 const CustomSelect = ({ value, onChange, children, style = {} }) => (
@@ -540,7 +544,7 @@ const CustomSelect = ({ value, onChange, children, style = {} }) => (
       onChange={onChange}
       style={{
         width: "100%", padding: "12px 40px 12px 14px", borderRadius: 12,
-        border: `1.5px solid ${BORDER}`, fontSize: 15, fontFamily: "'DM Sans',sans-serif",
+        border: `1.5px solid ${BORDER}`, fontSize: 16, fontFamily: "'DM Sans',sans-serif",
         outline: "none", background: "white", color: "#102828",
         WebkitTextFillColor: "#102828", appearance: "none", cursor: "pointer",
         boxSizing: "border-box", ...style
@@ -593,7 +597,7 @@ const Icon = ({ name, size = 20, color = BRAND }) => {
 };
 
 const T = {
-  de: { saysThanks:(n)=>`${n} sagt Danke!`, calAgo:"vor 15 Wochen", calToday:"heute", calLegendDone:"Woche geschafft", calLegendCurrent:"diese Woche", logoutTitle:"Abmelden?", logoutText:"Du brauchst danach wieder deine Email und dein Passwort.", logoutConfirm:"Abmelden", keyPointsTitle:"Das Wichtigste", fbIntro:"Dein Feedback hilft dabei die App weiterzuentwickeln. Was funktioniert gut, was könnte besser sein?", fbPlaceholder:"Dein Feedback...", fbSend:"Feedback senden", delWarnTitle:"Achtung – diese Aktion ist unwiderruflich", delWarnText:"Dein Konto und alle damit verbundenen Daten werden dauerhaft gelöscht. Deine Therapiedaten bleiben bei deiner Therapeutin erhalten.", delWord:"LÖSCHEN", delConfirmLabel:(w)=>`Zur Bestätigung "${w}" eingeben`, delBusy:"Wird gelöscht...", delButton:"Konto unwiderruflich löschen", delError:(m)=>`Dein Konto kann nicht automatisch gelöscht werden. Bitte kontaktiere deine Therapeutin unter ${m} zur manuellen Löschung.`, pushIosFirst:"Bitte füge die App zuerst zum Home-Bildschirm hinzu (Safari → Teilen → Zum Home-Bildschirm). Danach öffne die App über das Home-Bildschirm-Icon und aktiviere die Erinnerungen erneut.", pushUnsupported:"Dein Browser unterstützt keine Push-Benachrichtigungen. Bitte nutze Safari auf iOS 16.4+ oder Chrome auf Android.", pushNotAllowed:"Benachrichtigungen wurden nicht erlaubt. Bitte erlaube sie und versuche es erneut.", pushEnableError:"Fehler beim Aktivieren: ", pwChanged:"Passwort geändert", appSub:"Tierphysiotherapie & Osteopathie", loadErrorTitle:"Verbindung gestört", loadErrorText:"Die App kann gerade keine Verbindung zur Praxis herstellen. Deine Daten sind sicher — bitte versuche es in ein paar Minuten erneut.", loadErrorRetry:"Erneut versuchen", saveErrorToast:"Das konnte nicht gespeichert werden. Bitte erneut versuchen.", loadPartial:"Einige Daten konnten nicht geladen werden.", loadStale:"Die Daten konnten nicht aktualisiert werden. Du siehst den letzten Stand.", notLoaded:"Konnte nicht geladen werden.", ticksMissing:"Die Haken sind noch nicht geladen. Bitte tippe oben auf „Erneut versuchen“.", previewTitle:(n)=>`Für ${n} speichern?`, previewTick:(n)=>`Du bist in der Vorschau. Die Änderung an den Haken wird wirklich bei ${n} gespeichert und erscheint im Verlauf.`, previewFeedback:(n)=>`Du bist in der Vorschau. Diese Rückmeldung wird wirklich bei ${n} gespeichert und erscheint im Verlauf.`, previewSurvey:(n)=>`Du bist in der Vorschau. Dieser Check-up wird wirklich bei ${n} gespeichert und erscheint im Verlauf.`, previewYes:"Ja, speichern", navOwner:"Home", navTherapist:"Praxis", navInfo:"Info", navProfile:"Profil", navAdmin:"Admin", progress:"Heutiger Fortschritt", exercisesDone:"Übungen abgeschlossen", allDone:(n)=>`Alle Übungen erledigt! ${n} sagt Danke!`, noPatient:"Noch kein Patient angelegt", noExercises:"Noch keine Übungen zugewiesen.", all:"Alle", selectPatient:"Patient auswählen...", noPatientSelected:"Bitte einen Patienten auswählen.", homeExercises:(n)=>`Heimübungen (${n})`, noExercisesYet:"Noch keine Übungen.", step:"Schritt für Schritt", description:"Beschreibung", watchVideo:"Video ansehen", phaseFrom:(d)=>`ab ${d}`, phaseEnded:"Phase beendet", surveyCardTitle:(n)=>`Kurzer Check-up für ${n}`, surveyCardText:"13 kurze Fragen zur Beweglichkeit — ca. 3 Minuten. Hilft deiner Praxis, den Verlauf objektiv zu beurteilen.", surveyStart:"Jetzt ausfüllen", surveyTitle:"Mobilitäts-Check", surveyIntro:"Denke an die letzten 2 Wochen. 0 = gar nicht, 4 = sehr stark.", surveySubmit:"Absenden", surveyThanks:"Danke! Check-up gespeichert.", surveyProgress:(a,b)=>`${a} von ${b} beantwortet`, surveyPrevAnswer:(v,lab)=>`Beim letzten Mal: ${v} – ${lab}`, surveyPrevIntro:(d)=>`Dein letzter Check-up war am ${d}. Deine vorherigen Antworten siehst du zum Vergleich unter jeder Frage.`, markDone:"Erledigt!", markUndone:"Zurücksetzen", saving:"Wird gespeichert...", assignBtn:"Übung zuweisen", freq:"Dauer (Text)", freqPh:"z.B. täglich morgens", step1:"1. Patient", step2:"2. Übung auswählen", step3:"3. Dauer", step4:"4. Häufigkeit pro Woche", noCategoryEx:"Keine Übungen in dieser Kategorie.", cancel:"Abbrechen", delete:"Löschen", remove:"Entfernen", filterCategory:"Kategorie", filterRegion:"Zielregion", langLabel:"Sprache", tipsTitle:"Tipps & Wissen", tipsSub:"Wichtige Hinweise für das Training", tabTips:"Tipps", tabPause:"Pausen", tabKnowledge:"Wissen", knowledgeHeading:(n)=>`Wissenswertes für ${n}`, tabVerlauf:"Verlauf", verlaufHeading:(n)=>`${n}s Verlauf`, verlaufWeeksLabel:"Letzte 8 Wochen", verlaufSummary:(p)=>`In den letzten 8 Wochen wurden ${p}% der Übungen erledigt.`, verlaufNoData:"Hier erscheint der Verlauf, sobald die ersten Übungen abgehakt wurden.", tapWeekHint:"Woche antippen für Details", weekDetailCurrent:"Diese Woche im Detail", weekDetailFor:(d)=>`Woche vom ${d}`, pauseHero:"Pause ist Training!", pauseHeroText:"Pause ist der Zeitraum, in dem die eigentliche Leistungssteigerung stattfindet. Ohne ausreichende Pausen droht Überlastung statt Fortschritt.",
+  de: { saysThanks:(n)=>`${n} sagt Danke!`, calAgo:"vor 15 Wochen", calToday:"heute", calLegendDone:"Woche geschafft", calLegendCurrent:"diese Woche", logoutTitle:"Abmelden?", logoutText:"Du brauchst danach wieder deine Email und dein Passwort.", logoutConfirm:"Abmelden", logoutError:"Abmelden hat nicht geklappt: keine Verbindung zum Server. Bitte prüfe dein Internet und versuche es erneut.", keyPointsTitle:"Das Wichtigste", fbIntro:"Dein Feedback hilft dabei die App weiterzuentwickeln. Was funktioniert gut, was könnte besser sein?", fbPlaceholder:"Dein Feedback...", fbSend:"Feedback senden", delWarnTitle:"Achtung – diese Aktion ist unwiderruflich", delWarnText:"Dein Konto und alle damit verbundenen Daten werden dauerhaft gelöscht. Deine Therapiedaten bleiben bei deiner Therapeutin erhalten.", delWord:"LÖSCHEN", delConfirmLabel:(w)=>`Zur Bestätigung "${w}" eingeben`, delBusy:"Wird gelöscht...", delButton:"Konto unwiderruflich löschen", delError:(m)=>`Dein Konto kann nicht automatisch gelöscht werden. Bitte kontaktiere deine Therapeutin unter ${m} zur manuellen Löschung.`, pushIosFirst:"Bitte füge die App zuerst zum Home-Bildschirm hinzu (Safari → Teilen → Zum Home-Bildschirm). Danach öffne die App über das Home-Bildschirm-Icon und aktiviere die Erinnerungen erneut.", pushUnsupported:"Dein Browser unterstützt keine Push-Benachrichtigungen. Bitte nutze Safari auf iOS 16.4+ oder Chrome auf Android.", pushNotAllowed:"Benachrichtigungen wurden nicht erlaubt. Bitte erlaube sie und versuche es erneut.", pushEnableError:"Fehler beim Aktivieren: ", pwChanged:"Passwort geändert", appSub:"Tierphysiotherapie & Osteopathie", loadErrorTitle:"Verbindung gestört", loadErrorText:"Die App kann gerade keine Verbindung zur Praxis herstellen. Deine Daten sind sicher — bitte versuche es in ein paar Minuten erneut.", loadErrorRetry:"Erneut versuchen", saveErrorToast:"Das konnte nicht gespeichert werden. Bitte erneut versuchen.", loadPartial:"Einige Daten konnten nicht geladen werden.", loadStale:"Die Daten konnten nicht aktualisiert werden. Du siehst den letzten Stand.", notLoaded:"Konnte nicht geladen werden.", ticksMissing:"Die Haken sind noch nicht geladen. Bitte tippe oben auf „Erneut versuchen“.", previewTitle:(n)=>`Für ${n} speichern?`, previewTick:(n)=>`Du bist in der Vorschau. Die Änderung an den Haken wird wirklich bei ${n} gespeichert und erscheint im Verlauf.`, previewFeedback:(n)=>`Du bist in der Vorschau. Diese Rückmeldung wird wirklich bei ${n} gespeichert und erscheint im Verlauf.`, previewSurvey:(n)=>`Du bist in der Vorschau. Dieser Check-up wird wirklich bei ${n} gespeichert und erscheint im Verlauf.`, previewYes:"Ja, speichern", navOwner:"Home", navTherapist:"Praxis", navInfo:"Info", navProfile:"Profil", navAdmin:"Admin", progress:"Heutiger Fortschritt", exercisesDone:"Übungen abgeschlossen", allDone:(n)=>`Alle Übungen erledigt! ${n} sagt Danke!`, noPatient:"Noch kein Patient angelegt", noExercises:"Noch keine Übungen zugewiesen.", noFilterMatch:"Keine Übung passt zum Filter.", all:"Alle", selectPatient:"Patient auswählen...", noPatientSelected:"Bitte einen Patienten auswählen.", homeExercises:(n)=>`Heimübungen (${n})`, noExercisesYet:"Noch keine Übungen.", step:"Schritt für Schritt", description:"Beschreibung", watchVideo:"Video ansehen", phaseFrom:(d)=>`ab ${d}`, phaseEnded:"Phase beendet", surveyCardTitle:(n)=>`Kurzer Check-up für ${n}`, surveyCardText:"13 kurze Fragen zur Beweglichkeit — ca. 3 Minuten. Hilft deiner Praxis, den Verlauf objektiv zu beurteilen.", surveyStart:"Jetzt ausfüllen", surveyTitle:"Mobilitäts-Check", surveyIntro:"Denke an die letzten 2 Wochen. 0 = gar nicht, 4 = sehr stark.", surveySubmit:"Absenden", surveyThanks:"Danke! Check-up gespeichert.", surveyProgress:(a,b)=>`${a} von ${b} beantwortet`, surveyPrevAnswer:(v,lab)=>`Beim letzten Mal: ${v} – ${lab}`, surveyPrevIntro:(d)=>`Dein letzter Check-up war am ${d}. Deine vorherigen Antworten siehst du zum Vergleich unter jeder Frage.`, markDone:"Erledigt!", markUndone:"Zurücksetzen", saving:"Wird gespeichert...", assignBtn:"Übung zuweisen", freq:"Dauer (Text)", freqPh:"z.B. täglich morgens", step1:"1. Patient", step2:"2. Übung auswählen", step3:"3. Dauer", step4:"4. Häufigkeit pro Woche", noCategoryEx:"Keine Übungen in dieser Kategorie.", cancel:"Abbrechen", delete:"Löschen", remove:"Entfernen", filterCategory:"Kategorie", filterRegion:"Zielregion", langLabel:"Sprache", tipsTitle:"Tipps & Wissen", tipsSub:"Wichtige Hinweise für das Training", tabTips:"Tipps", tabPause:"Pausen", tabKnowledge:"Wissen", knowledgeHeading:(n)=>`Wissenswertes für ${n}`, tabVerlauf:"Verlauf", verlaufHeading:(n)=>`${n}s Verlauf`, verlaufWeeksLabel:"Letzte 8 Wochen", verlaufSummary:(p)=>`In den letzten 8 Wochen wurden ${p}% der Übungen erledigt.`, verlaufNoData:"Hier erscheint der Verlauf, sobald die ersten Übungen abgehakt wurden.", tapWeekHint:"Woche antippen für Details", weekDetailCurrent:"Diese Woche im Detail", weekDetailFor:(d)=>`Woche vom ${d}`, pauseHero:"Pause ist Training!", pauseHeroText:"Pause ist der Zeitraum, in dem die eigentliche Leistungssteigerung stattfindet. Ohne ausreichende Pausen droht Überlastung statt Fortschritt.",
     plans:"Behandlungspläne", noPlans:"Noch keine Behandlungspläne erstellt.", noTemplates:"Noch keine Übungsvorlagen erstellt.", newExercise:"Neue Übung erstellen", editExercise:"Übung bearbeiten", addExercise:"Übung hinzufügen", printPlan:"Übungsplan drucken", searchPatient:"Patient suchen & auswählen", unknownExercise:"Unbekannte Übung", reminderActive:"Täglich aktiv — nur bei offenen Übungen", reminderInactive:"Erinnert dich täglich an deine Übungen", deleteAccount:"Konto löschen", deleteAccountConfirm:"Konto unwiderruflich löschen", deleting:"Wird gelöscht...", deleteWord:"LÖSCHEN", pwSecurityHint:"Aus Sicherheitsgründen bitte ein eigenes Passwort vergeben.", changePw:"Bitte Passwort ändern", feedbackPlaceholder:"Dein Feedback...", feedbackTitle:"Feedback geben", feedbackSub:"Dein Feedback hilft dabei die App weiterzuentwickeln.", feedbackSend:"Feedback senden", deleteAccountWarningTitle:"Achtung – diese Aktion ist unwiderruflich", deleteAccountWarningText:"Dein Konto und alle damit verbundenen Daten werden dauerhaft gelöscht. Deine Therapiedaten bleiben bei deiner Therapeutin erhalten.", deleteConfirmLabel:(word)=>`Zur Bestätigung "${word}" eingeben`,
     alertPwMin:"Passwort muss mindestens 6 Zeichen haben.", alertAddHomescreen:"Bitte füge die App zuerst zum Home-Bildschirm hinzu (Safari → Teilen → Zum Home-Bildschirm). Danach öffne die App über das Home-Bildschirm-Icon und aktiviere die Erinnerungen erneut.", alertNoPush:"Dein Browser unterstützt keine Push-Benachrichtigungen. Bitte nutze Safari auf iOS 16.4+ oder Chrome auf Android.", alertPushBlocked:"Benachrichtigungen sind blockiert. Bitte erlaube sie in den Geräte-Einstellungen (Android: Apps → FitFunDog → Benachrichtigungen | iPhone: Einstellungen → Mitteilungen → FitFunDog).", alertDeleteFail:"Dein Konto kann nicht automatisch gelöscht werden. Bitte kontaktiere deine Therapeutin unter info@fit-fun-dog.de zur manuellen Löschung.",
     noAccount:"Kein Konto? Bitte wende dich an deine Therapeutin.", forgotPw:"Passwort vergessen?", resetSent:"Reset-Email gesendet – bitte Postfach prüfen.", adminTitle:"Admin", adminSub:"Einstellungen & App-Verwaltung", legalTitle:"Rechtliches", feedbackAppTitle:"Feedback zur App", feedbackAppSub:"Direkt an die Entwicklerin senden.",
@@ -607,7 +611,7 @@ const T = {
     categories:["Regeneration","Balance","Kräftigung","Koordination","Mobilisation"],
     targetRegions:["Ganzer Körper","Hinterhand","Vorderhand","Rumpf","Vorderpfoten","Rücken"],
     difficulties:["Leicht","Mittel","Schwer"] },
-  en: { saysThanks:(n)=>`${n} says thank you!`, calAgo:"15 weeks ago", calToday:"today", calLegendDone:"week completed", calLegendCurrent:"this week", logoutTitle:"Log out?", logoutText:"You will need your email and password to log in again.", logoutConfirm:"Log out", keyPointsTitle:"Key points", fbIntro:"Your feedback helps to improve the app. What works well, what could be better?", fbPlaceholder:"Your feedback...", fbSend:"Send feedback", delWarnTitle:"Warning – this cannot be undone", delWarnText:"Your account and all data linked to it will be permanently deleted. Your therapy records remain with your therapist.", delWord:"DELETE", delConfirmLabel:(w)=>`Type "${w}" to confirm`, delBusy:"Deleting...", delButton:"Delete account permanently", delError:(m)=>`Your account cannot be deleted automatically. Please contact your therapist at ${m} to have it deleted manually.`, pushIosFirst:"Please add the app to your home screen first (Safari → Share → Add to Home Screen). Then open the app from the home screen icon and enable reminders again.", pushUnsupported:"Your browser does not support push notifications. Please use Safari on iOS 16.4+ or Chrome on Android.", pushNotAllowed:"Notifications were not allowed. Please allow them and try again.", pushEnableError:"Could not enable reminders: ", pwChanged:"Password changed", appSub:"Animal Physiotherapy & Osteopathy", loadErrorTitle:"Connection problem", loadErrorText:"The app can't connect to the practice right now. Your data is safe — please try again in a few minutes.", loadErrorRetry:"Try again", saveErrorToast:"That could not be saved. Please try again.", loadPartial:"Some data could not be loaded.", loadStale:"The data could not be refreshed. You are seeing the last version.", notLoaded:"Could not be loaded.", ticksMissing:"The ticks have not been loaded yet. Please tap “Try again” at the top.", previewTitle:(n)=>`Save for ${n}?`, previewTick:(n)=>`You are in the preview. This change to the ticks will really be saved for ${n} and will appear in the history.`, previewFeedback:(n)=>`You are in the preview. This report will really be saved for ${n} and will appear in the history.`, previewSurvey:(n)=>`You are in the preview. This check-up will really be saved for ${n} and will appear in the history.`, previewYes:"Yes, save", navOwner:"Home", navTherapist:"Practice", navInfo:"Info", navProfile:"Profile", navAdmin:"Admin", progress:"Today's Progress", exercisesDone:"exercises completed", allDone:(n)=>`All done! ${n} says Thank you!`, noPatient:"No patient added yet", noExercises:"No exercises assigned yet.", all:"All", selectPatient:"Select patient...", noPatientSelected:"Please select a patient.", homeExercises:(n)=>`Home exercises (${n})`, noExercisesYet:"No exercises yet.", step:"Step by Step", description:"Description", watchVideo:"Watch video", phaseFrom:(d)=>`from ${d}`, phaseEnded:"Phase ended", surveyCardTitle:(n)=>`Quick check-up for ${n}`, surveyCardText:"13 short questions about mobility — approx. 3 minutes. Helps your practice track progress objectively.", surveyStart:"Start now", surveyTitle:"Mobility Check", surveyIntro:"Think about the last 2 weeks. 0 = not at all, 4 = very severe.", surveySubmit:"Submit", surveyThanks:"Thanks! Check-up saved.", surveyProgress:(a,b)=>`${a} of ${b} answered`, surveyPrevAnswer:(v,lab)=>`Last time: ${v} – ${lab}`, surveyPrevIntro:(d)=>`Your last check-up was on ${d}. Your previous answers are shown under each question for comparison.`, markDone:"Done!", markUndone:"Reset", saving:"Saving...", assignBtn:"Assign Exercise", freq:"Duration (text)", freqPh:"e.g. daily in the morning", step1:"1. Patient", step2:"2. Select exercise", step3:"3. Duration", step4:"4. Frequency per week", noCategoryEx:"No exercises in this category.", cancel:"Cancel", delete:"Delete", remove:"Remove", filterCategory:"Category", filterRegion:"Target Region", langLabel:"Language", tipsTitle:"Tips & Knowledge", tipsSub:"Important notes for training", tabTips:"Tips", tabPause:"Rest", tabKnowledge:"Knowledge", knowledgeHeading:(n)=>`Worth knowing for ${n}`, tabVerlauf:"History", verlaufHeading:(n)=>`${n}'s History`, verlaufWeeksLabel:"Last 8 weeks", verlaufSummary:(p)=>`${p}% of exercises were completed over the last 8 weeks.`, verlaufNoData:"History will appear here once the first exercises are checked off.", tapWeekHint:"Tap a week for details", weekDetailCurrent:"This week in detail", weekDetailFor:(d)=>`Week of ${d}`, pauseHero:"Rest is Training!", pauseHeroText:"Rest is the period where actual performance improvement happens. Without sufficient rest, overtraining replaces progress.",
+  en: { saysThanks:(n)=>`${n} says thank you!`, calAgo:"15 weeks ago", calToday:"today", calLegendDone:"week completed", calLegendCurrent:"this week", logoutTitle:"Log out?", logoutText:"You will need your email and password to log in again.", logoutConfirm:"Log out", logoutError:"Could not log out: no connection to the server. Please check your internet and try again.", keyPointsTitle:"Key points", fbIntro:"Your feedback helps to improve the app. What works well, what could be better?", fbPlaceholder:"Your feedback...", fbSend:"Send feedback", delWarnTitle:"Warning – this cannot be undone", delWarnText:"Your account and all data linked to it will be permanently deleted. Your therapy records remain with your therapist.", delWord:"DELETE", delConfirmLabel:(w)=>`Type "${w}" to confirm`, delBusy:"Deleting...", delButton:"Delete account permanently", delError:(m)=>`Your account cannot be deleted automatically. Please contact your therapist at ${m} to have it deleted manually.`, pushIosFirst:"Please add the app to your home screen first (Safari → Share → Add to Home Screen). Then open the app from the home screen icon and enable reminders again.", pushUnsupported:"Your browser does not support push notifications. Please use Safari on iOS 16.4+ or Chrome on Android.", pushNotAllowed:"Notifications were not allowed. Please allow them and try again.", pushEnableError:"Could not enable reminders: ", pwChanged:"Password changed", appSub:"Animal Physiotherapy & Osteopathy", loadErrorTitle:"Connection problem", loadErrorText:"The app can't connect to the practice right now. Your data is safe — please try again in a few minutes.", loadErrorRetry:"Try again", saveErrorToast:"That could not be saved. Please try again.", loadPartial:"Some data could not be loaded.", loadStale:"The data could not be refreshed. You are seeing the last version.", notLoaded:"Could not be loaded.", ticksMissing:"The ticks have not been loaded yet. Please tap “Try again” at the top.", previewTitle:(n)=>`Save for ${n}?`, previewTick:(n)=>`You are in the preview. This change to the ticks will really be saved for ${n} and will appear in the history.`, previewFeedback:(n)=>`You are in the preview. This report will really be saved for ${n} and will appear in the history.`, previewSurvey:(n)=>`You are in the preview. This check-up will really be saved for ${n} and will appear in the history.`, previewYes:"Yes, save", navOwner:"Home", navTherapist:"Practice", navInfo:"Info", navProfile:"Profile", navAdmin:"Admin", progress:"Today's Progress", exercisesDone:"exercises completed", allDone:(n)=>`All done! ${n} says Thank you!`, noPatient:"No patient added yet", noExercises:"No exercises assigned yet.", noFilterMatch:"No exercise matches the filter.", all:"All", selectPatient:"Select patient...", noPatientSelected:"Please select a patient.", homeExercises:(n)=>`Home exercises (${n})`, noExercisesYet:"No exercises yet.", step:"Step by Step", description:"Description", watchVideo:"Watch video", phaseFrom:(d)=>`from ${d}`, phaseEnded:"Phase ended", surveyCardTitle:(n)=>`Quick check-up for ${n}`, surveyCardText:"13 short questions about mobility — approx. 3 minutes. Helps your practice track progress objectively.", surveyStart:"Start now", surveyTitle:"Mobility Check", surveyIntro:"Think about the last 2 weeks. 0 = not at all, 4 = very severe.", surveySubmit:"Submit", surveyThanks:"Thanks! Check-up saved.", surveyProgress:(a,b)=>`${a} of ${b} answered`, surveyPrevAnswer:(v,lab)=>`Last time: ${v} – ${lab}`, surveyPrevIntro:(d)=>`Your last check-up was on ${d}. Your previous answers are shown under each question for comparison.`, markDone:"Done!", markUndone:"Reset", saving:"Saving...", assignBtn:"Assign Exercise", freq:"Duration (text)", freqPh:"e.g. daily in the morning", step1:"1. Patient", step2:"2. Select exercise", step3:"3. Duration", step4:"4. Frequency per week", noCategoryEx:"No exercises in this category.", cancel:"Cancel", delete:"Delete", remove:"Remove", filterCategory:"Category", filterRegion:"Target Region", langLabel:"Language", tipsTitle:"Tips & Knowledge", tipsSub:"Important notes for training", tabTips:"Tips", tabPause:"Rest", tabKnowledge:"Knowledge", knowledgeHeading:(n)=>`Worth knowing for ${n}`, tabVerlauf:"History", verlaufHeading:(n)=>`${n}'s History`, verlaufWeeksLabel:"Last 8 weeks", verlaufSummary:(p)=>`${p}% of exercises were completed over the last 8 weeks.`, verlaufNoData:"History will appear here once the first exercises are checked off.", tapWeekHint:"Tap a week for details", weekDetailCurrent:"This week in detail", weekDetailFor:(d)=>`Week of ${d}`, pauseHero:"Rest is Training!", pauseHeroText:"Rest is the period where actual performance improvement happens. Without sufficient rest, overtraining replaces progress.",
     plans:"Treatment Plans", noPlans:"No treatment plans created yet.", noTemplates:"No exercise templates created yet.", newExercise:"New exercise", editExercise:"Edit exercise", addExercise:"Add exercise", printPlan:"Print plan", searchPatient:"Search & select patient", unknownExercise:"Unknown exercise", reminderActive:"Active daily — only when exercises are open", reminderInactive:"Reminds you daily of your exercises", deleteAccount:"Delete account", deleteAccountConfirm:"Permanently delete account", deleting:"Deleting...", deleteWord:"DELETE", pwSecurityHint:"For security reasons please set your own password.", changePw:"Please change password", feedbackPlaceholder:"Your feedback...", feedbackTitle:"Give feedback", feedbackSub:"Your feedback helps improve the app.", feedbackSend:"Send feedback", deleteAccountWarningTitle:"Warning – this action is irreversible", deleteAccountWarningText:"Your account and all associated data will be permanently deleted. Your therapy data will remain with your therapist.", deleteConfirmLabel:(word)=>`Type "${word}" to confirm`,
     alertPwMin:"Password must be at least 6 characters.", alertAddHomescreen:"Please add the app to your home screen first (Safari → Share → Add to Home Screen). Then open the app via the home screen icon and activate reminders again.", alertNoPush:"Your browser does not support push notifications. Please use Safari on iOS 16.4+ or Chrome on Android.", alertPushBlocked:"Notifications are blocked. Please allow them in your device settings (Android: Apps → FitFunDog → Notifications | iPhone: Settings → Notifications → FitFunDog).", alertDeleteFail:"Your account cannot be deleted automatically. Please contact your therapist at info@fit-fun-dog.de for manual deletion.",
     noAccount:"No account? Please contact your therapist.", forgotPw:"Forgot password?", resetSent:"Reset email sent – please check your inbox.", adminTitle:"Admin", adminSub:"Settings & App management", legalTitle:"Legal", feedbackAppTitle:"App feedback", feedbackAppSub:"Send directly to the developer.",
@@ -621,7 +625,7 @@ const T = {
     categories:["Regeneration","Balance","Strengthening","Coordination","Mobilisation"],
     targetRegions:["Whole body","Hindquarters","Forequarters","Core","Front paws","Back"],
     difficulties:["Easy","Medium","Hard"] },
-  es: { saysThanks:(n)=>`¡${n} te da las gracias!`, calAgo:"hace 15 semanas", calToday:"hoy", calLegendDone:"semana completada", calLegendCurrent:"esta semana", logoutTitle:"¿Cerrar sesión?", logoutText:"Después necesitarás de nuevo tu email y tu contraseña.", logoutConfirm:"Cerrar sesión", keyPointsTitle:"Lo más importante", fbIntro:"Tu opinión ayuda a mejorar la app. ¿Qué funciona bien y qué podría ser mejor?", fbPlaceholder:"Tu opinión...", fbSend:"Enviar opinión", delWarnTitle:"Atención: esta acción no se puede deshacer", delWarnText:"Tu cuenta y todos los datos vinculados se eliminarán de forma permanente. Los datos de la terapia se conservan en tu clínica.", delWord:"BORRAR", delConfirmLabel:(w)=>`Escribe "${w}" para confirmar`, delBusy:"Eliminando...", delButton:"Eliminar cuenta definitivamente", delError:(m)=>`Tu cuenta no se puede eliminar automáticamente. Ponte en contacto con tu terapeuta en ${m} para eliminarla manualmente.`, pushIosFirst:"Primero añade la app a la pantalla de inicio (Safari → Compartir → Añadir a pantalla de inicio). Después abre la app desde ese icono y vuelve a activar los recordatorios.", pushUnsupported:"Tu navegador no admite notificaciones push. Usa Safari en iOS 16.4+ o Chrome en Android.", pushNotAllowed:"No se permitieron las notificaciones. Permítelas e inténtalo de nuevo.", pushEnableError:"No se pudieron activar: ", pwChanged:"Contraseña cambiada", appSub:"Fisioterapia & Osteopatía Animal", loadErrorTitle:"Problema de conexión", loadErrorText:"La app no puede conectarse con la clínica en este momento. Tus datos están seguros — inténtalo de nuevo en unos minutos.", loadErrorRetry:"Reintentar", saveErrorToast:"No se pudo guardar. Inténtalo de nuevo.", loadPartial:"Algunos datos no se pudieron cargar.", loadStale:"No se pudieron actualizar los datos. Estás viendo la última versión.", notLoaded:"No se pudo cargar.", ticksMissing:"Las marcas aún no se han cargado. Toca «Reintentar» arriba.", previewTitle:(n)=>`¿Guardar para ${n}?`, previewTick:(n)=>`Estás en la vista previa. El cambio en las marcas se guardará de verdad para ${n} y aparecerá en el historial.`, previewFeedback:(n)=>`Estás en la vista previa. Este aviso se guardará de verdad para ${n} y aparecerá en el historial.`, previewSurvey:(n)=>`Estás en la vista previa. Este chequeo se guardará de verdad para ${n} y aparecerá en el historial.`, previewYes:"Sí, guardar", navOwner:"Home", navTherapist:"Clínica", navInfo:"Info", navProfile:"Perfil", navAdmin:"Admin", progress:"Progreso de hoy", exercisesDone:"ejercicios completados", allDone:(n)=>`¡Todo listo! ${n} dice ¡Gracias!`, noPatient:"Aún no hay paciente", noExercises:"Aún no hay ejercicios.", all:"Todos", selectPatient:"Seleccionar paciente...", noPatientSelected:"Por favor selecciona un paciente.", homeExercises:(n)=>`Ejercicios en casa (${n})`, noExercisesYet:"Aún no hay ejercicios.", step:"Paso a Paso", description:"Descripción", watchVideo:"Ver video", phaseFrom:(d)=>`desde ${d}`, phaseEnded:"Fase finalizada", surveyCardTitle:(n)=>`Chequeo rápido para ${n}`, surveyCardText:"13 preguntas breves sobre movilidad — aprox. 3 minutos. Ayuda a tu clínica a evaluar el progreso objetivamente.", surveyStart:"Empezar", surveyTitle:"Chequeo de movilidad", surveyIntro:"Piensa en las últimas 2 semanas. 0 = nada, 4 = muy fuerte.", surveySubmit:"Enviar", surveyThanks:"¡Gracias! Chequeo guardado.", surveyProgress:(a,b)=>`${a} de ${b} respondidas`, surveyPrevAnswer:(v,lab)=>`La última vez: ${v} – ${lab}`, surveyPrevIntro:(d)=>`Tu último chequeo fue el ${d}. Tus respuestas anteriores se muestran bajo cada pregunta para comparar.`, markDone:"¡Hecho!", markUndone:"Resetear", saving:"Guardando...", assignBtn:"Asignar ejercicio", freq:"Duración (texto)", freqPh:"ej. diario por la mañana", step1:"1. Paciente", step2:"2. Seleccionar ejercicio", step3:"3. Duración", step4:"4. Frecuencia por semana", noCategoryEx:"No hay ejercicios en esta categoría.", cancel:"Cancelar", delete:"Eliminar", remove:"Quitar", filterCategory:"Categoría", filterRegion:"Región", langLabel:"Idioma", tipsTitle:"Consejos", tipsSub:"Notas importantes para el entrenamiento", tabTips:"Consejos", tabPause:"Descanso", tabKnowledge:"Saber", knowledgeHeading:(n)=>`Información para ${n}`, tabVerlauf:"Historial", verlaufHeading:(n)=>`Historial de ${n}`, verlaufWeeksLabel:"Últimas 8 semanas", verlaufSummary:(p)=>`En las últimas 8 semanas se completó el ${p}% de los ejercicios.`, verlaufNoData:"El historial aparecerá aquí en cuanto se marquen los primeros ejercicios.", tapWeekHint:"Toca una semana para ver detalles", weekDetailCurrent:"Esta semana en detalle", weekDetailFor:(d)=>`Semana del ${d}`, pauseHero:"¡El descanso es entrenamiento!", pauseHeroText:"El descanso es el periodo donde ocurre la mejora real del rendimiento. Sin descanso suficiente, el sobreentrenamiento reemplaza al progreso.",
+  es: { saysThanks:(n)=>`¡${n} te da las gracias!`, calAgo:"hace 15 semanas", calToday:"hoy", calLegendDone:"semana completada", calLegendCurrent:"esta semana", logoutTitle:"¿Cerrar sesión?", logoutText:"Después necesitarás de nuevo tu email y tu contraseña.", logoutConfirm:"Cerrar sesión", logoutError:"No se pudo cerrar la sesión: no hay conexión con el servidor. Comprueba tu internet e inténtalo de nuevo.", keyPointsTitle:"Lo más importante", fbIntro:"Tu opinión ayuda a mejorar la app. ¿Qué funciona bien y qué podría ser mejor?", fbPlaceholder:"Tu opinión...", fbSend:"Enviar opinión", delWarnTitle:"Atención: esta acción no se puede deshacer", delWarnText:"Tu cuenta y todos los datos vinculados se eliminarán de forma permanente. Los datos de la terapia se conservan en tu clínica.", delWord:"BORRAR", delConfirmLabel:(w)=>`Escribe "${w}" para confirmar`, delBusy:"Eliminando...", delButton:"Eliminar cuenta definitivamente", delError:(m)=>`Tu cuenta no se puede eliminar automáticamente. Ponte en contacto con tu terapeuta en ${m} para eliminarla manualmente.`, pushIosFirst:"Primero añade la app a la pantalla de inicio (Safari → Compartir → Añadir a pantalla de inicio). Después abre la app desde ese icono y vuelve a activar los recordatorios.", pushUnsupported:"Tu navegador no admite notificaciones push. Usa Safari en iOS 16.4+ o Chrome en Android.", pushNotAllowed:"No se permitieron las notificaciones. Permítelas e inténtalo de nuevo.", pushEnableError:"No se pudieron activar: ", pwChanged:"Contraseña cambiada", appSub:"Fisioterapia & Osteopatía Animal", loadErrorTitle:"Problema de conexión", loadErrorText:"La app no puede conectarse con la clínica en este momento. Tus datos están seguros — inténtalo de nuevo en unos minutos.", loadErrorRetry:"Reintentar", saveErrorToast:"No se pudo guardar. Inténtalo de nuevo.", loadPartial:"Algunos datos no se pudieron cargar.", loadStale:"No se pudieron actualizar los datos. Estás viendo la última versión.", notLoaded:"No se pudo cargar.", ticksMissing:"Las marcas aún no se han cargado. Toca «Reintentar» arriba.", previewTitle:(n)=>`¿Guardar para ${n}?`, previewTick:(n)=>`Estás en la vista previa. El cambio en las marcas se guardará de verdad para ${n} y aparecerá en el historial.`, previewFeedback:(n)=>`Estás en la vista previa. Este aviso se guardará de verdad para ${n} y aparecerá en el historial.`, previewSurvey:(n)=>`Estás en la vista previa. Este chequeo se guardará de verdad para ${n} y aparecerá en el historial.`, previewYes:"Sí, guardar", navOwner:"Home", navTherapist:"Clínica", navInfo:"Info", navProfile:"Perfil", navAdmin:"Admin", progress:"Progreso de hoy", exercisesDone:"ejercicios completados", allDone:(n)=>`¡Todo listo! ${n} dice ¡Gracias!`, noPatient:"Aún no hay paciente", noExercises:"Aún no hay ejercicios.", noFilterMatch:"Ningún ejercicio coincide con el filtro.", all:"Todos", selectPatient:"Seleccionar paciente...", noPatientSelected:"Por favor selecciona un paciente.", homeExercises:(n)=>`Ejercicios en casa (${n})`, noExercisesYet:"Aún no hay ejercicios.", step:"Paso a Paso", description:"Descripción", watchVideo:"Ver video", phaseFrom:(d)=>`desde ${d}`, phaseEnded:"Fase finalizada", surveyCardTitle:(n)=>`Chequeo rápido para ${n}`, surveyCardText:"13 preguntas breves sobre movilidad — aprox. 3 minutos. Ayuda a tu clínica a evaluar el progreso objetivamente.", surveyStart:"Empezar", surveyTitle:"Chequeo de movilidad", surveyIntro:"Piensa en las últimas 2 semanas. 0 = nada, 4 = muy fuerte.", surveySubmit:"Enviar", surveyThanks:"¡Gracias! Chequeo guardado.", surveyProgress:(a,b)=>`${a} de ${b} respondidas`, surveyPrevAnswer:(v,lab)=>`La última vez: ${v} – ${lab}`, surveyPrevIntro:(d)=>`Tu último chequeo fue el ${d}. Tus respuestas anteriores se muestran bajo cada pregunta para comparar.`, markDone:"¡Hecho!", markUndone:"Resetear", saving:"Guardando...", assignBtn:"Asignar ejercicio", freq:"Duración (texto)", freqPh:"ej. diario por la mañana", step1:"1. Paciente", step2:"2. Seleccionar ejercicio", step3:"3. Duración", step4:"4. Frecuencia por semana", noCategoryEx:"No hay ejercicios en esta categoría.", cancel:"Cancelar", delete:"Eliminar", remove:"Quitar", filterCategory:"Categoría", filterRegion:"Región", langLabel:"Idioma", tipsTitle:"Consejos", tipsSub:"Notas importantes para el entrenamiento", tabTips:"Consejos", tabPause:"Descanso", tabKnowledge:"Saber", knowledgeHeading:(n)=>`Información para ${n}`, tabVerlauf:"Historial", verlaufHeading:(n)=>`Historial de ${n}`, verlaufWeeksLabel:"Últimas 8 semanas", verlaufSummary:(p)=>`En las últimas 8 semanas se completó el ${p}% de los ejercicios.`, verlaufNoData:"El historial aparecerá aquí en cuanto se marquen los primeros ejercicios.", tapWeekHint:"Toca una semana para ver detalles", weekDetailCurrent:"Esta semana en detalle", weekDetailFor:(d)=>`Semana del ${d}`, pauseHero:"¡El descanso es entrenamiento!", pauseHeroText:"El descanso es el periodo donde ocurre la mejora real del rendimiento. Sin descanso suficiente, el sobreentrenamiento reemplaza al progreso.",
     plans:"Planes de tratamiento", noPlans:"Aún no hay planes de tratamiento.", noTemplates:"Aún no hay plantillas de ejercicios.", newExercise:"Nuevo ejercicio", editExercise:"Editar ejercicio", addExercise:"Añadir ejercicio", printPlan:"Imprimir plan", searchPatient:"Buscar y seleccionar paciente", unknownExercise:"Ejercicio desconocido", reminderActive:"Activo diariamente — solo si hay ejercicios pendientes", reminderInactive:"Te recuerda tus ejercicios cada día", deleteAccount:"Eliminar cuenta", deleteAccountConfirm:"Eliminar cuenta permanentemente", deleting:"Eliminando...", deleteWord:"ELIMINAR", pwSecurityHint:"Por seguridad, establece tu propia contraseña.", changePw:"Por favor cambia la contraseña", feedbackPlaceholder:"Tu comentario...", feedbackTitle:"Dar feedback", feedbackSub:"Tu feedback ayuda a mejorar la app.", feedbackSend:"Enviar feedback", deleteAccountWarningTitle:"Atención – esta acción es irreversible", deleteAccountWarningText:"Tu cuenta y todos los datos asociados serán eliminados permanentemente. Tus datos de terapia permanecerán con tu terapeuta.", deleteConfirmLabel:(word)=>`Escribe "${word}" para confirmar`,
     alertPwMin:"La contraseña debe tener al menos 6 caracteres.", alertAddHomescreen:"Por favor añade primero la app a tu pantalla de inicio (Safari → Compartir → Añadir a pantalla de inicio). Luego abre la app desde el icono y activa los recordatorios.", alertNoPush:"Tu navegador no admite notificaciones push. Usa Safari en iOS 16.4+ o Chrome en Android.", alertPushBlocked:"Las notificaciones están bloqueadas. Actívalas en los ajustes del dispositivo (Android: Apps → FitFunDog → Notificaciones | iPhone: Ajustes → Notificaciones → FitFunDog).", alertDeleteFail:"Tu cuenta no puede eliminarse automáticamente. Contacta a tu terapeuta en info@fit-fun-dog.de para la eliminación manual.",
     noAccount:"¿Sin cuenta? Contacta a tu terapeuta.", forgotPw:"¿Olvidaste tu contraseña?", resetSent:"Email enviado – revisa tu bandeja de entrada.", adminTitle:"Admin", adminSub:"Ajustes y gestión de la app", legalTitle:"Legal", feedbackAppTitle:"Feedback de la app", feedbackAppSub:"Enviar directamente a la desarrolladora.",
@@ -644,7 +648,7 @@ const TIPS = {
 };
 
 const PAUSE = {
-  de:[{icon:"rest",title:"Warum Pausen so wichtig sind",text:"Pausen sind aktiver Teil des Muskelaufbaus. Das Prinzip der Superkompensation besagt: der Körper hebt nach einer Belastung das Leistungsniveau über das ursprüngliche Maß hinaus – aber nur bei ausreichender Pause."},{icon:"clock",title:"Pausendauer",items:["Kleine Muskelgruppen: ca. 24 Stunden Regeneration","Große Muskelgruppen / intensive Kraftübungen: 48–96 Stunden","Niemals dieselbe Muskelgruppe an zwei aufeinanderfolgenden Tagen trainieren"]},{icon:"info",title:"Anzeichen für Übermüdung",items:["Zittern der Muskulatur","Hecheln oder Schmatzen (Stressanzeichen)","Unkonzentriertheit oder langsamer werdende Reaktionen","Unsaubere Ausführung – z.B. Pfoten schleifen, Ausweichbewegungen"]},{icon:"rest",title:"Pausen zwischen den Sätzen",text:"Kurze Zwischenpausen helfen die Konzentrationsfähigkeit hochzuhalten."},{icon:"assign",title:"Trainingsrhythmus",items:["Tag 1: Training","Tag 2: Pause (lockere Bewegung / Gassi)","Tag 3: Training","Bei intensivem Aufbau: 2 Pausentage zwischen den Einheiten"]}],
+  de:[{icon:"rest",title:"Warum Pausen so wichtig sind",text:"Pausen sind aktiver Teil des Muskelaufbaus. Das Prinzip der Superkompensation besagt: der Körper hebt nach einer Belastung das Leistungsniveau über das ursprüngliche Maß hinaus – aber nur bei ausreichender Pause."},{icon:"clock",title:"Pausendauer",items:["Kleine Muskelgruppen: ca. 24 Stunden Regeneration","Große Muskelgruppen / intensive Kraftübungen: 48–96 Stunden","Niemals dieselbe Muskelgruppe an zwei aufeinanderfolgenden Tagen trainieren"]},{icon:"info",title:"Anzeichen für Übermüdung",items:["Zittern der Muskulatur","Hecheln oder Schmatzen (Stressanzeichen)","Unkonzentriertheit oder langsamer werdende Reaktionen","Unsaubere Ausführung – z.B. Pfoten schleifen, Ausweichbewegungen"]},{icon:"rest",title:"Pausen zwischen den Sätzen",text:"Kurze Zwischenpausen helfen die Konzentrationsfähigkeit hochzuhalten."},{icon:"assign",title:"Trainingsrhythmus",items:["Tag 1: Training","Tag 2: Pause (lockere Bewegung / Spaziergang)","Tag 3: Training","Bei intensivem Aufbau: 2 Pausentage zwischen den Einheiten"]}],
   en:[{icon:"rest",title:"Why Rest Matters",text:"Rest is an active part of muscle building. After exertion, the body raises performance above its original level – but only with sufficient rest."},{icon:"clock",title:"Rest Duration",items:["Small muscle groups: approx. 24 hours recovery","Large muscle groups: 48–96 hours","Never train the same muscle group on two consecutive days"]},{icon:"info",title:"Signs of Fatigue",items:["Muscle trembling","Panting or lip smacking","Loss of focus","Sloppy execution"]},{icon:"rest",title:"Rest Between Sets",text:"Short breaks between sets help maintain concentration."},{icon:"assign",title:"Training Rhythm",items:["Day 1: Training","Day 2: Rest","Day 3: Training"]}],
   es:[{icon:"rest",title:"Por qué el Descanso es Importante",text:"El descanso es parte activa del desarrollo muscular."},{icon:"clock",title:"Duración del Descanso",items:["Grupos pequeños: 24 horas","Grupos grandes: 48–96 horas","Nunca entrenar el mismo grupo dos días consecutivos"]},{icon:"info",title:"Señales de Fatiga",items:["Temblor muscular","Jadeo o chasquido","Pérdida de concentración","Ejecución descuidada"]},{icon:"rest",title:"Descanso Entre Series",text:"Pausas cortas ayudan a mantener la concentración."},{icon:"assign",title:"Ritmo de Entrenamiento",items:["Día 1: Entrenamiento","Día 2: Descanso","Día 3: Entrenamiento"]}]
 };
@@ -704,6 +708,8 @@ const ARow=({id,adminSection,setAdminSection,title,subtitle,icon,children})=>{
     </div>
   );
 };
+// Warum eine Anfrage an die Anmeldung gescheitert ist (seit 112): status 0 = keine Verbindung, ab 500 oder ohne Status = Server gestört
+const NO_NET = "Keine Verbindung. Bitte prüfe dein Internet und versuche es erneut.";
 const LoginScreen = ({practice,onLogin}) => {
   const [email,setEmail]=useState("");
   const [password,setPassword]=useState("");
@@ -716,7 +722,7 @@ const LoginScreen = ({practice,onLogin}) => {
     if(!email||!password){setError("Bitte Email und Passwort eingeben.");return;}
     setLoading(true);setError("");
     const{error:err}=await supabase.auth.signInWithPassword({email,password});
-    if(err)setError("Login fehlgeschlagen. Bitte Email und Passwort prüfen.");
+    if(err)setError(err.status===0?NO_NET:!err.status||err.status>=500?"Die Anmeldung ist gerade nicht erreichbar. Bitte versuche es in ein paar Minuten erneut.":"Login fehlgeschlagen. Bitte Email und Passwort prüfen.");
     setLoading(false);
   };
   return(
@@ -739,7 +745,7 @@ const LoginScreen = ({practice,onLogin}) => {
         <div style={{textAlign:"center",marginTop:14}}>
           {resetSent
             ?<div style={{fontFamily:"'DM Sans',sans-serif",fontSize:12,color:"rgba(255,255,255,0.8)"}}>✓ Reset-Email gesendet – bitte Postfach prüfen.</div>
-            :<button onClick={async()=>{if(!email){setError("Bitte zuerst Email eingeben.");return;}setError("");const{error:rErr}=await supabase.auth.resetPasswordForEmail(email,{redirectTo:window.location.origin+"/"});if(rErr){setError("Reset-Email konnte nicht gesendet werden. Bitte später erneut versuchen.");return;}setResetSent(true);}} style={{background:"none",border:"none",cursor:"pointer",fontFamily:"'DM Sans',sans-serif",fontSize:12,color:"rgba(255,255,255,0.65)",textDecoration:"underline",padding:0}}>Passwort vergessen?</button>
+            :<button onClick={async()=>{if(!email){setError("Bitte zuerst Email eingeben.");return;}setError("");const{error:rErr}=await supabase.auth.resetPasswordForEmail(email,{redirectTo:window.location.origin+"/"});if(rErr){setError(rErr.status===0?NO_NET:"Reset-Email konnte nicht gesendet werden. Bitte später erneut versuchen.");return;}setResetSent(true);}} style={{background:"none",border:"none",cursor:"pointer",fontFamily:"'DM Sans',sans-serif",fontSize:12,color:"rgba(255,255,255,0.65)",textDecoration:"underline",padding:0}}>Passwort vergessen?</button>
           }
         </div>
         <div style={{textAlign:"center",marginTop:8,fontFamily:"'DM Sans',sans-serif",fontSize:12,color:"rgba(255,255,255,0.45)"}}>Kein Konto? Bitte wende dich an deine Therapeutin.</div>
@@ -755,9 +761,9 @@ const LoginScreen = ({practice,onLogin}) => {
 
 // forced (seit 086): Pflicht-Wechsel des Startpassworts direkt nach dem ersten Login – ohne Abmelden, App erst danach nutzbar
 const PW_T = {
-  de:{min:"Passwort muss mindestens 6 Zeichen haben.",mismatch:"Passwörter stimmen nicht überein.",notEmail:"Bitte wähle ein Passwort, das nicht deiner Email-Adresse entspricht.",same:"Das neue Passwort muss sich vom bisherigen unterscheiden.",err:"Fehler: ",doneTitle:"Passwort gesetzt!",doneText:"Du wirst zum Login weitergeleitet...",title:"Neues Passwort",introForced:"Zu deiner Sicherheit: Bitte wähle jetzt ein eigenes Passwort. Danach geht es direkt weiter.",intro:"Bitte wähle ein neues Passwort für deinen Account.",label1:"Neues Passwort",ph1:"Mindestens 6 Zeichen",label2:"Passwort wiederholen",saving:"Wird gespeichert...",save:"Passwort speichern",logout:"Abmelden"},
-  en:{min:"Password must have at least 6 characters.",mismatch:"Passwords do not match.",notEmail:"Please choose a password that is not your email address.",same:"The new password must be different from the current one.",err:"Error: ",doneTitle:"Password set!",doneText:"You will be redirected to the login...",title:"New password",introForced:"For your security: please choose your own password now. After that you can continue right away.",intro:"Please choose a new password for your account.",label1:"New password",ph1:"At least 6 characters",label2:"Repeat password",saving:"Saving...",save:"Save password",logout:"Log out"},
-  es:{min:"La contraseña debe tener al menos 6 caracteres.",mismatch:"Las contraseñas no coinciden.",notEmail:"Elige una contraseña que no sea tu dirección de email.",same:"La nueva contraseña debe ser distinta de la actual.",err:"Error: ",doneTitle:"¡Contraseña guardada!",doneText:"Te redirigimos al inicio de sesión...",title:"Nueva contraseña",introForced:"Por tu seguridad: elige ahora tu propia contraseña. Después podrás continuar enseguida.",intro:"Elige una nueva contraseña para tu cuenta.",label1:"Nueva contraseña",ph1:"Al menos 6 caracteres",label2:"Repetir contraseña",saving:"Guardando...",save:"Guardar contraseña",logout:"Cerrar sesión"}
+  de:{min:"Passwort muss mindestens 6 Zeichen haben.",mismatch:"Passwörter stimmen nicht überein.",notEmail:"Bitte wähle ein Passwort, das nicht deiner Email-Adresse entspricht.",same:"Das neue Passwort muss sich vom bisherigen unterscheiden.",err:"Fehler: ",doneTitle:"Passwort gesetzt!",doneText:"Du wirst zum Login weitergeleitet...",title:"Neues Passwort",introForced:"Zu deiner Sicherheit: Bitte wähle jetzt ein eigenes Passwort. Danach geht es direkt weiter.",intro:"Bitte wähle ein neues Passwort für deinen Account.",label1:"Neues Passwort",ph1:"Mindestens 6 Zeichen",label2:"Passwort wiederholen",saving:"Wird gespeichert...",save:"Passwort speichern",logout:"Abmelden",logoutErr:"Abmelden hat nicht geklappt: keine Verbindung zum Server. Bitte prüfe dein Internet und versuche es erneut."},
+  en:{min:"Password must have at least 6 characters.",mismatch:"Passwords do not match.",notEmail:"Please choose a password that is not your email address.",same:"The new password must be different from the current one.",err:"Error: ",doneTitle:"Password set!",doneText:"You will be redirected to the login...",title:"New password",introForced:"For your security: please choose your own password now. After that you can continue right away.",intro:"Please choose a new password for your account.",label1:"New password",ph1:"At least 6 characters",label2:"Repeat password",saving:"Saving...",save:"Save password",logout:"Log out",logoutErr:"Could not log out: no connection to the server. Please check your internet and try again."},
+  es:{min:"La contraseña debe tener al menos 6 caracteres.",mismatch:"Las contraseñas no coinciden.",notEmail:"Elige una contraseña que no sea tu dirección de email.",same:"La nueva contraseña debe ser distinta de la actual.",err:"Error: ",doneTitle:"¡Contraseña guardada!",doneText:"Te redirigimos al inicio de sesión...",title:"Nueva contraseña",introForced:"Por tu seguridad: elige ahora tu propia contraseña. Después podrás continuar enseguida.",intro:"Elige una nueva contraseña para tu cuenta.",label1:"Nueva contraseña",ph1:"Al menos 6 caracteres",label2:"Repetir contraseña",saving:"Guardando...",save:"Guardar contraseña",logout:"Cerrar sesión",logoutErr:"No se pudo cerrar la sesión: no hay conexión con el servidor. Comprueba tu internet e inténtalo de nuevo."}
 };
 const PasswordResetScreen = ({ practice, onDone, forced, email, onLogout, lang }) => {
   const pt = PW_T[lang] || PW_T.de;
@@ -778,10 +784,9 @@ const PasswordResetScreen = ({ practice, onDone, forced, email, onLogout, lang }
     const { error: err } = await supabase.auth.updateUser({ password, data: { must_change_password: false } });
     if (err) { setError(/different from the old/i.test(err.message) ? pt.same : pt.err + err.message); setLoading(false); return; }
     if (forced) { setLoading(false); onDone(); return; }
-    await supabase.auth.signOut();
     setSuccess(true);
     setLoading(false);
-    setTimeout(() => onDone(), 2000);
+    setTimeout(async () => { await supabase.auth.signOut(); onDone(); }, 2000); // Das Abmelden schließt diese Seite, deshalb erst nach der Bestätigung (seit 112)
   };
 
   return (
@@ -816,7 +821,7 @@ const PasswordResetScreen = ({ practice, onDone, forced, email, onLogout, lang }
               <button onClick={handleReset} disabled={loading} style={{ width:"100%", padding:"14px", borderRadius:12, background:loading?BORDER:BRAND, color:"#102828", fontFamily:"'DM Sans',sans-serif", fontWeight:700, fontSize:15, border:"none", cursor:"pointer" }}>
                 {loading ? pt.saving : pt.save}
               </button>
-              {forced && onLogout && <button onClick={onLogout} style={{ display:"block", margin:"14px auto 0", background:"none", border:"none", cursor:"pointer", fontFamily:"'DM Sans',sans-serif", fontSize:12, color:MUTED, textDecoration:"underline", padding:0 }}>{pt.logout}</button>}
+              {forced && onLogout && <button onClick={async()=>{setError("");if(!(await onLogout()))setError(pt.logoutErr);}} style={{ display:"block", margin:"14px auto 0", background:"none", border:"none", cursor:"pointer", fontFamily:"'DM Sans',sans-serif", fontSize:12, color:MUTED, textDecoration:"underline", padding:0 }}>{pt.logout}</button>}
             </>
           )}
         </div>
@@ -927,6 +932,7 @@ export default function App() {
   const [viewFeedbackEx,setViewFeedbackEx]=useState(null);
   const [pushEnabled,setPushEnabled]=useState(false);
   const [pushTime,setPushTime]=useState("09:00");
+  const savedPushTime=useRef("09:00"); // zuletzt gespeicherte Erinnerungszeit (seit 112)
   const [pushLoading,setPushLoading]=useState(false);
   // Neuigkeiten der Praxis (seit 096)
   const [newsPushEnabled,setNewsPushEnabled]=useState(false);
@@ -1019,6 +1025,7 @@ export default function App() {
   const [surveyAnswers,setSurveyAnswers]=useState({});
   const [historyData,setHistoryData]=useState(null);
   const [historyLoading,setHistoryLoading]=useState(false);
+  const historyReq=useRef(0); // zählt die Aufrufe, damit eine verspätete Antwort nicht beim falschen Tier landet (seit 112)
   const [deleteConfirmText,setDeleteConfirmText]=useState("");
   const [selectedExistingUserId,setSelectedExistingUserId]=useState("");
   const [resetEmailSent,setResetEmailSent]=useState(false);
@@ -1143,7 +1150,7 @@ export default function App() {
       // supabase-js meldet SIGNED_IN bei jeder Rückkehr in die App, nicht nur beim Anmelden. Dasselbe Konto wird deshalb nur
       // im Hintergrund aktualisiert: Auswahl, ungespeicherte Eingaben und ein offener Passwort-Reset bleiben stehen (seit 110).
       if(loadedFor.current===s.user.id){
-        if(initialLoadDone.current&&Date.now()-lastLoad.current>=REFRESH_MS){loadAll(s.user.id,{background:true});checkPushStatus();}
+        if(initialLoadDone.current&&Date.now()-lastLoad.current>=REFRESH_MS){loadAll(s.user.id,{background:true});loadNews(s.user.id,practiceRef.current?.id,{background:true});checkPushStatus();}
         return;
       }
       if(loadedFor.current||sessionStorage.getItem("_recovery")!=="1"){sessionStorage.removeItem("_recovery");setIsRecoveryMode(false);}
@@ -1155,7 +1162,7 @@ export default function App() {
   },[]);// eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Neuigkeiten laden (seit 096) ──
-  useEffect(()=>{if(session?.user?.id&&practice?.id)loadNews();else{setNews([]);setNewsSeenAt(null);setNewsLoaded(false);setNewsFailed(false);}},[session?.user?.id,practice?.id]);// eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(()=>{if(session?.user?.id&&practice?.id)loadNews(session.user.id,practice.id);else{setNews([]);setNewsSeenAt(null);setNewsLoaded(false);setNewsFailed(false);}},[session?.user?.id,practice?.id]);
   useEffect(()=>{
     if(!newsLoaded||isAdmin)return;
     try{
@@ -1177,7 +1184,7 @@ export default function App() {
         const currentWeekStart=getWeekStart();
         if(currentWeekStart!==lastWeekStart){
           lastWeekStart=currentWeekStart;
-          loadAll(session.user.id,{background:true});
+          loadAll(session.user.id,{background:true});loadNews(session.user.id,practiceRef.current?.id,{background:true});
         }
       }
     };
@@ -1305,7 +1312,7 @@ export default function App() {
   // "Erneut versuchen" im Hinweis oben
   const retryLoad=async()=>{
     setRetrying(true);
-    await Promise.all([loadAll(session.user.id,{background:true}),newsFailed?loadNews():null]);
+    await Promise.all([loadAll(session.user.id,{background:true}),newsFailed?loadNews(session.user.id,practice.id):null]);
     setRetrying(false);
   };
 
@@ -1362,8 +1369,8 @@ export default function App() {
 <!-- META ROW: contact left, patient right -->
 <div class="meta-row">
   <div class="contact-block">
-    <div class="contact-item"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="${MID}" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><a href="${practice.website_url}" target="_blank" style="color:#555;text-decoration:none">${practice.website_url?.replace(/^https?:\/\//,"")}</a></div>
-    <div class="contact-item"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="${MID}" stroke-width="2.5" stroke-linecap="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><a href="mailto:${practice.contact_email}" style="color:#555;text-decoration:none">${practice.contact_email}</a></div>
+    ${practice.website_url?`<div class="contact-item"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="${MID}" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><a href="${practice.website_url}" target="_blank" style="color:#555;text-decoration:none">${practice.website_url?.replace(/^https?:\/\//,"")}</a></div>`:""}
+    ${practice.contact_email?`<div class="contact-item"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="${MID}" stroke-width="2.5" stroke-linecap="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><a href="mailto:${practice.contact_email}" style="color:#555;text-decoration:none">${practice.contact_email}</a></div>`:""}
     ${practice.contact_phone?`<div class="contact-item"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="${MID}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg><span style="color:#555">${practice.contact_phone}</span></div>`:""}
   </div>
   <div class="patient-block">
@@ -1505,8 +1512,8 @@ export default function App() {
 <!-- META ROW: contact left, patient right -->
 <div class="meta-row">
   <div class="contact-block">
-    <div class="contact-item"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="${MID}" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><a href="${practice.website_url}" target="_blank" style="color:#555;text-decoration:none">${practice.website_url?.replace(/^https?:\/\//,"")}</a></div>
-    <div class="contact-item"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="${MID}" stroke-width="2.5" stroke-linecap="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><a href="mailto:${practice.contact_email}" style="color:#555;text-decoration:none">${practice.contact_email}</a></div>
+    ${practice.website_url?`<div class="contact-item"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="${MID}" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><a href="${practice.website_url}" target="_blank" style="color:#555;text-decoration:none">${practice.website_url?.replace(/^https?:\/\//,"")}</a></div>`:""}
+    ${practice.contact_email?`<div class="contact-item"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="${MID}" stroke-width="2.5" stroke-linecap="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg><a href="mailto:${practice.contact_email}" style="color:#555;text-decoration:none">${practice.contact_email}</a></div>`:""}
     ${practice.contact_phone?`<div class="contact-item"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="${MID}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg><span style="color:#555">${practice.contact_phone}</span></div>`:""}
   </div>
   <div class="patient-block">
@@ -1623,11 +1630,15 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
     openPrintView(html); // seit 103: Druckansicht in der App
   };
 
-  const handleLogout=async()=>{
+  // Ohne Netz bleibt die Anmeldung bestehen, das muss die App sagen (seit 112). Rückgabe: true, wenn das Abmelden geklappt hat.
+  const signOutNow=async()=>{
     sessionStorage.removeItem("_tfpw");
     const{error}=await supabase.auth.signOut();
-    if(!error&&isAdmin)dropAllDrafts(); // nicht gespeicherte Befunde bleiben nach dem Abmelden nicht auf dem Gerät (seit 110)
+    if(error)return false;
+    if(isAdmin)dropAllDrafts(); // nicht gespeicherte Befunde bleiben nach dem Abmelden nicht auf dem Gerät (seit 110)
+    return true;
   };
+  const handleLogout=async()=>{if(!(await signOutNow()))showToast("error",t.logoutError);};
 
   const closeSheet=()=>{
     setSheet(null);setSheetData(null);setSelectedTemplate(null);
@@ -1643,7 +1654,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
   // Von X und Zurück-Taste gemeinsam genutzt (seit 110)
   const closeNews=()=>{setNewsOpen(false);setNewsEdit(null);};
   const closeFeedback=()=>{setFeedbackSheet(null);setFeedbackPain(0);setFeedbackComment("");};
-  const closeHistory=()=>{setHistoryPatient(null);setHistoryData(null);};
+  const closeHistory=()=>{historyReq.current++;setHistoryPatient(null);setHistoryData(null);};
   const closeTemplateView=()=>{setViewTemplateData(null);requestAnimationFrame(()=>window.scrollTo(0,templateListScrollRef.current));};
 
   const exForPatient=(pid)=>exercises.filter(e=>e.patient_id===pid);
@@ -1702,11 +1713,13 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
 
   const isPWA=()=>window.matchMedia("(display-mode: standalone)").matches||window.navigator.standalone===true;
 
-  // Sprachabhängige Übungsfelder: gibt den übersetzten Wert zurück, fällt auf DE zurück
+  // Sprachabhängige Übungsfelder: gibt den übersetzten Wert zurück, fällt auf DE zurück.
+  // Schritte und Kernpunkte müssen Listen sein. Die Spalten der Schritte nehmen auch einfachen Text an, daran scheiterte das Übungsfenster (bis 111).
   const exT=(ex,field)=>{
     if(lang==="de")return ex[field];
     const translated=ex[`${field}_${lang}`];
-    return (translated&&(Array.isArray(translated)?translated.length>0:translated.trim()!==""))?translated:ex[field];
+    const usable=["instructions","key_points"].includes(field)?Array.isArray(translated)&&translated.length>0:typeof translated==="string"&&translated.trim()!=="";
+    return usable?translated:ex[field];
   };
 
   // Kategorie/Region-Übersetzung: DE-Wert auf t.categories/t.targetRegions mappen
@@ -1728,7 +1741,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
         if(error)return;
         setPushEnabled(!!data&&data.reminders_enabled!==false);
         setNewsPushEnabled(!!data&&data.news_enabled!==false);
-        if(data?.reminder_time)setPushTime(data.reminder_time.substring(0,5));
+        if(data?.reminder_time){savedPushTime.current=data.reminder_time.substring(0,5);setPushTime(savedPushTime.current);}
       } else {setPushEnabled(false);setNewsPushEnabled(false);}
       setPushChecked(true);
     }catch(e){console.error("checkPushStatus error",e);}
@@ -1795,6 +1808,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
         reminders_enabled:kind==="reminders",news_enabled:kind==="news"
       },{onConflict:"user_id,endpoint"});
       if(subErr){await sub.unsubscribe().catch(()=>{});throw subErr;}
+      savedPushTime.current=pushTime;
       setPushEnabled(kind==="reminders");setNewsPushEnabled(kind==="news");
     }catch(e){
       console.error("enablePush error",e);
@@ -1833,12 +1847,17 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
   };
 
   // ── Neuigkeiten (seit 096): Beiträge der Praxis, Glocke für Besitzer, Push über Edge Function send-news ──
-  const loadNews=async()=>{
-    if(!session?.user?.id||!practice?.id)return;
+  // background = bei der Rückkehr in die App (seit 112). Wurde währenddessen etwas gespeichert, zählt die Antwort nicht:
+  // Sonst wäre eine gerade geöffnete Neuigkeit wieder ungelesen.
+  const loadNews=async(userId,practiceId,{background=false}={})=>{
+    if(!userId||!practiceId)return;
+    const before=writeState();
     const[{data:n,error:nErr},{data:seen,error:seenErr}]=await Promise.all([
-      supabase.from("practice_news").select("*").eq("practice_id",practice.id).order("created_at",{ascending:false}).limit(50),
-      supabase.from("news_seen").select("seen_at").eq("user_id",session.user.id).maybeSingle()
+      supabase.from("practice_news").select("*").eq("practice_id",practiceId).order("created_at",{ascending:false}).limit(50),
+      supabase.from("news_seen").select("seen_at").eq("user_id",userId).maybeSingle()
     ]);
+    if(loadedFor.current!==userId)return; // inzwischen abgemeldet oder anderes Konto
+    if(background){const after=writeState();if(before.running||after.running||after.writes!==before.writes)return;}
     if(nErr||seenErr){setNewsFailed(true);return;} // sonst sähe es aus wie "keine Neuigkeiten" oder "alles ungelesen" (seit 110)
     setNews(n||[]);setNewsSeenAt(seen?.seen_at||null);setNewsLoaded(true);setNewsFailed(false);
   };
@@ -1892,16 +1911,31 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
     showToast("success","Beitrag gelöscht");
   };
 
+  // Klappt das Speichern nicht, steht danach wieder die Zeit da, die noch gilt (seit 112)
   const updatePushTime=async(time)=>{
+    if(!time)return; // Feld geleert, etwa mit der Löschtaste: Die alte Zeit gilt, bis eine neue dasteht
     setPushTime(time);
     if(!pushEnabled)return;
-    const reg=await navigator.serviceWorker.ready;
-    const sub=await reg.pushManager.getSubscription();
-    if(sub)await supabase.from("push_subscriptions").update({reminder_time:time}).eq("endpoint",sub.endpoint);
+    try{
+      const reg=await navigator.serviceWorker.ready;
+      const sub=await reg.pushManager.getSubscription();
+      if(!sub)return;
+      const{error}=await supabase.from("push_subscriptions").update({reminder_time:time}).eq("endpoint",sub.endpoint);
+      if(error)throw error;
+      savedPushTime.current=time;
+    }catch(e){
+      console.error("updatePushTime error",e);
+      setPushTime(cur=>cur===time?savedPushTime.current:cur);
+      showToast("error",t.saveErrorToast);
+    }
   };
 
+  // Was vor dem Speichern noch fehlt, auch beim Login-Konto (seit 112): Mit Email, aber ohne Passwort entstand vorher still ein Tier ohne Login
+  const newPatientMissing=[!newPatient.name&&"Name des Hundes",...(newAccountMode==="new"?missingLogin(newPatient.ownerEmail,newPatient.ownerPassword,true):newAccountMode==="existing"&&!selectedExistingUserId?["Bestehendes Login"]:[])].filter(Boolean);
+  const editPatientMissing=[!editPatientData?.name&&"Name",...(editAccountMode==="new"?missingLogin(editPatientData?.ownerEmail,editPatientData?.ownerPassword):[])].filter(Boolean);
+
   const addPatient=async()=>{
-    if(!newPatient.name)return;
+    if(newPatientMissing.length)return;
     setSaving(true);
 
     // practice_id direkt aus DB holen – nicht aus State (könnte noch nicht gesetzt sein)
@@ -1924,10 +1958,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
         if(cuErr?.context){try{const body=await cuErr.context.json();if(body?.error)msg=body.error;}catch(e){}}
         showToast("error","Account-Fehler: "+msg);setSaving(false);return;
       }
-      userId=cu?.user_id||null;
-      if(userId){
-        await supabase.from("user_invitations").insert({user_id:userId,practice_id:practiceId});
-      }
+      userId=cu?.user_id||null; // In user_invitations trägt create-user das Konto selbst ein, ein zweiter Eintrag von hier wurde immer abgelehnt (bis 111)
     }
     const{data,error}=await supabase.rpc("insert_patient_for_practice",{
       p_name:newPatient.name, p_breed:newPatient.breed, p_age:"", p_birth_date:newPatient.birth_date||null,
@@ -1951,7 +1982,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
   };
 
   const updatePatient=async()=>{
-    if(!editPatientData?.name)return;
+    if(!editPatientData||editPatientMissing.length)return;
     setSaving(true);
     const{id,_newUserId,ownerEmail,ownerPassword,...fields}=editPatientData;
     const adminUserIdUp=practice.admin_user_id||session?.user?.id;
@@ -1968,10 +1999,6 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
         showToast("error","Account-Fehler: "+msg);setSaving(false);return;
       }
       fields.user_id=cu?.user_id||null;
-      if(fields.user_id){
-        const{data:ps2}=await supabase.from("practice_settings").select("id").eq("slug",PRACTICE_SLUG).maybeSingle();
-        if(ps2?.id)await supabase.from("user_invitations").insert({user_id:fields.user_id,practice_id:ps2.id});
-      }
     } else if(editAccountMode==="none"){
       fields.user_id=null; // "Kein Login" trennt das Konto wirklich (seit 085)
     } else if(_newUserId!==undefined){
@@ -1988,14 +2015,8 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
     if(!session?.user?.id)return;
     setSaving(true);
     try{
-      // Delete push subscriptions
-      await supabase.from("push_subscriptions").delete().eq("user_id",session.user.id);
-      // Delete exercise_logs via exercise_ids (exercise_logs hat keine user_id Spalte)
-      const userExerciseIds=exercises.filter(e=>e.user_id===session.user.id).map(e=>e.id);
-      if(userExerciseIds.length>0){
-        await supabase.from("exercise_logs").delete().in("exercise_id",userExerciseIds);
-      }
-      // Delete the auth user via edge function (nullsetzt patients.user_id intern)
+      // delete-user löst das Konto vom Tier und löscht es, die Datenbank entfernt dabei die Push-Anmeldungen.
+      // Bis 111 waren sie schon vorher weg, auch wenn das Löschen dann scheiterte.
       const{data,error}=await supabase.functions.invoke("delete-user",{body:{user_id:session.user.id}});
       if(error)throw error;
       if(data?.error)throw new Error(data.error.message||"Unbekannter Fehler");
@@ -2068,6 +2089,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
 
   // ── Verlaufs-Sheet: Logs + Feedback der letzten 12 Wochen laden (seit 062) ──
   const openHistory=async(p)=>{
+    const req=++historyReq.current;
     setHistoryPatient(p);setHistoryLoading(true);setHistoryData(null);
     const from=new Date();from.setDate(from.getDate()-7*12);from.setHours(0,0,0,0);
     const fromStr=`${from.getFullYear()}-${String(from.getMonth()+1).padStart(2,"0")}-${String(from.getDate()).padStart(2,"0")}`;
@@ -2075,12 +2097,15 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
     let logs=[];
     if(exIds.length){
       const{data:lg,error:lgErr}=await supabase.from("exercise_logs").select("exercise_id,done_date,done").in("exercise_id",exIds).gte("done_date",fromStr);
+      if(req!==historyReq.current)return;
       if(lgErr){showToast("error","Fehler: "+lgErr.message);setHistoryLoading(false);return;}
       logs=lg||[];
     }
     const{data:fb,error:fbErr}=await supabase.from("exercise_feedback").select("*").eq("patient_id",p.id).gte("created_at",from.toISOString()).order("created_at",{ascending:false});
+    if(req!==historyReq.current)return;
     if(fbErr){showToast("error","Fehler: "+fbErr.message);setHistoryLoading(false);return;}
     const{data:svh,error:svErr}=await supabase.from("outcome_surveys").select("*").eq("patient_id",p.id).order("created_at",{ascending:true}).limit(24);
+    if(req!==historyReq.current)return;
     if(svErr){showToast("error","Fehler: "+svErr.message);setHistoryLoading(false);return;}
     setHistoryData({logs,feedbacks:fb||[],surveys:svh||[]});setHistoryLoading(false);
   };
@@ -2296,6 +2321,9 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
     const origTitle=editTemplateData._origTitle||editTemplateData.title;
     const{data,error}=await supabase.from("exercise_templates").update(fields).eq("id",editTemplateData.id).select().single();
     if(error||!data){showToast("error","Fehler: "+(error?.message||"Übung konnte nicht gespeichert werden."));setSaving(false);return;}
+    // Jeder weitere Schritt wird geprüft (seit 112). Fehlt etwas, bleibt das Fenster offen, und nochmaliges Speichern holt es nach.
+    let partial=false;
+    const ok=(result)=>{if(result.error)partial=true;return result;};
     {
       setTemplates(prev=>prev.map(t=>t.id===data.id?data:t));
       const updatePayload={
@@ -2307,34 +2335,31 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
       };
       // 1+2. Patienten-Übungen dieser Praxis aktualisieren
       if(propagateTemplateUpdate){
-        await supabase.from("exercises").update(updatePayload).eq("template_id",editTemplateData.id);
-        const{data:titleMatches}=await supabase.from("exercises").select("id").eq("practice_id",practice.id).eq("title",origTitle).is("template_id",null);
+        ok(await supabase.from("exercises").update(updatePayload).eq("template_id",editTemplateData.id));
+        const{data:titleMatches}=ok(await supabase.from("exercises").select("id").eq("practice_id",practice.id).eq("title",origTitle).is("template_id",null));
         if(titleMatches&&titleMatches.length>0){
-          await supabase.from("exercises").update({...updatePayload,template_id:editTemplateData.id}).in("id",titleMatches.map(e=>e.id));
+          ok(await supabase.from("exercises").update({...updatePayload,template_id:editTemplateData.id}).in("id",titleMatches.map(e=>e.id)));
         }
       }
       // 3. Starter-Propagation zu anderen Praxen — unabhängig von propagateTemplateUpdate
       if(editTemplateData.is_starter&&propagateStarterUpdate){
-        const{data:otherTmpls,error:otherErr}=await supabase.from("exercise_templates").select("id,title").eq("is_starter",true).eq("title",origTitle).neq("id",editTemplateData.id);
-        if(otherErr)showToast("error","Starter-Abgleich fehlgeschlagen: "+otherErr.message);
-        if(otherTmpls&&otherTmpls.length>0){
-          for(const ot of otherTmpls){
-            const{error:updErr}=await supabase.from("exercise_templates").update(fields).eq("id",ot.id);
-            if(updErr){showToast("error","Starter-Abgleich fehlgeschlagen: "+updErr.message);continue;}
-            await supabase.from("exercises").update(updatePayload).eq("template_id",ot.id);
-            const{data:otherMatches}=await supabase.from("exercises").select("id").eq("title",ot.title).is("template_id",null);
-            if(otherMatches&&otherMatches.length>0){
-              await supabase.from("exercises").update({...updatePayload,template_id:ot.id}).in("id",otherMatches.map(e=>e.id));
-            }
-          }
+        const{data:otherTmpls}=ok(await supabase.from("exercise_templates").select("id,title").eq("is_starter",true).eq("title",origTitle).neq("id",editTemplateData.id));
+        for(const ot of otherTmpls||[]){
+          // Erst die zugewiesenen Übungen, dann die Vorlage: Sie wird über den alten Titel gefunden, so trifft ein zweiter Versuch sie wieder
+          const linked=ok(await supabase.from("exercises").update(updatePayload).eq("template_id",ot.id));
+          const found=ok(await supabase.from("exercises").select("id").eq("title",ot.title).is("template_id",null));
+          const matched=found.data?.length?ok(await supabase.from("exercises").update({...updatePayload,template_id:ot.id}).in("id",found.data.map(e=>e.id))):found;
+          if(!linked.error&&!matched.error)ok(await supabase.from("exercise_templates").update(fields).eq("id",ot.id));
         }
       }
       // 4. Reload
       const{data:ed}=await supabase.from("exercises").select("*").order("created_at");
       if(ed)setExercises(ed);
     }
+    setSaving(false);
+    if(partial){showToast("error","Die Übung ist gespeichert, aber noch nicht überall übernommen. Bitte noch einmal speichern.");return;}
     showToast("success","Übung gespeichert");
-    setSaving(false);setPropagateTemplateUpdate(true);setPropagateStarterUpdate(false);closeSheet();
+    setPropagateTemplateUpdate(true);setPropagateStarterUpdate(false);closeSheet();
   };
 
   const deleteTemplate=async(tid)=>{
@@ -2665,7 +2690,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
   if(!session)return <LoginScreen practice={practice||{logo_url:"",practice_name:"",practice_subtitle:"",therapist_email:"",privacy_url:"",imprint_url:""}}/>;
   if(loading)return <div style={{minHeight:"100vh",background:LIGHT,display:"flex",alignItems:"center",justifyContent:"center",flexDirection:"column",gap:12}}><Icon name="paw" size={48} color={BRAND}/><div style={{fontFamily:"'DM Sans',sans-serif",color:MUTED}}>Wird geladen...</div></div>;
   // Startpasswort muss vor der Nutzung geändert werden (seit 086) – vorher war es nur ein Hinweis-Banner
-  if(mustChangePassword&&!isAdmin)return <PasswordResetScreen forced lang={lang} practice={practice} email={session.user?.email||""} onLogout={handleLogout} onDone={()=>{setMustChangePassword(false);showToast("success",t.pwChanged);}} />;
+  if(mustChangePassword&&!isAdmin)return <PasswordResetScreen forced lang={lang} practice={practice} email={session.user?.email||""} onLogout={signOutNow} onDone={()=>{setMustChangePassword(false);showToast("success",t.pwChanged);}} />;
 
   return (
     <div style={{fontFamily:"Georgia,serif",minHeight:"100vh",background:LIGHT,color:"#102828"}} onClick={()=>setLangOpen(false)}>
@@ -2686,6 +2711,8 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
         .pbar{height:8px;background:rgba(255,255,255,0.2);border-radius:99px;overflow:hidden;}
         .pfill{height:100%;border-radius:99px;background:linear-gradient(90deg,${ACCENT},#ffffff88);transition:width .6s ease;}
         .nav-tab{padding:9px 0;font-size:12px;font-weight:600;cursor:pointer;font-family:'DM Sans',sans-serif;border:none;transition:all .18s;flex:1;display:flex;align-items:center;justify-content:center;gap:5px;}
+        .practice-tab{flex:1;padding:13px 6px;margin-bottom:-2px;font-family:'DM Sans',sans-serif;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:4px;}
+        @media(max-width:379px){.practice-tab{flex-direction:column;gap:3px;padding:9px 2px;}}
         .tmpl-row{padding:10px 12px;border-radius:10px;cursor:pointer;border:2px solid transparent;display:flex;align-items:center;gap:10px;transition:all .15s;}
         .tmpl-row:hover{background:${LIGHT};}
         .tmpl-row.sel{border-color:${BRAND};background:${LIGHT};}
@@ -2800,7 +2827,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
             const greet=h<12?t.greetMorning:h<18?t.greetDay:t.greetEvening;
             return(
               <div style={{fontFamily:"'Playfair Display',serif",fontSize:18,fontWeight:700,color:DARK,marginBottom:12}}>
-                {greet}, {ownerPatient.owner}!
+                {greet}{(ownerPatient.owner||"").trim()?`, ${ownerPatient.owner}`:""}!
               </div>
             );
           })()}
@@ -2884,7 +2911,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                 </div>
                 <div style={{marginTop:10,display:"flex",gap:3}}>
                   {Array.from({length:8}).map((_,i)=>(
-                    <div key={i} style={{flex:1,height:4,borderRadius:99,background:!noHist&&i<(streak%8||8)?"rgba(255,255,255,0.75)":"rgba(255,255,255,0.2)"}}/>
+                    <div key={i} style={{flex:1,height:4,borderRadius:99,background:!noHist&&streak>0&&i<(streak%8||8)?"rgba(255,255,255,0.75)":"rgba(255,255,255,0.2)"}}/>
                   ))}
                 </div>
               </div>
@@ -2919,7 +2946,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
               <FilterDropdown label={t.filterRegion} icon="target" options={TARGET_REGIONS} selected={filterRegions} onChange={setFilterRegions} color={MID} labelFn={tReg}/>
             </div>
 
-            {filteredOwnerExs.length===0&&<div className="card" style={{padding:20,textAlign:"center",color:MUTED,fontFamily:"'DM Sans',sans-serif",fontSize:14}}>{t.noExercises}</div>}
+            {filteredOwnerExs.length===0&&<div className="card" style={{padding:20,textAlign:"center",color:MUTED,fontFamily:"'DM Sans',sans-serif",fontSize:14}}>{ownerExs.length>0?t.noFilterMatch:t.noExercises}</div>}
 
             <div style={{display:"flex",flexDirection:"column",gap:10}}>
               {filteredOwnerExs.map(ex=>{
@@ -3020,7 +3047,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                   <div style={{display:"flex",alignItems:"center",gap:8,flex:1,background:"white",borderRadius:10,border:`1.5px solid ${BRAND}`,padding:"10px 14px"}}>
                     <Icon name="clock" size={16} color={BRAND}/>
                     <input type="time" value={pushTime} onChange={e=>updatePushTime(e.target.value)}
-                      style={{fontFamily:"'DM Sans',sans-serif",fontSize:15,fontWeight:600,color:DARK,border:"none",outline:"none",background:"transparent",WebkitTextFillColor:DARK,flex:1}}/>
+                      style={{fontFamily:"'DM Sans',sans-serif",fontSize:16,fontWeight:600,color:DARK,border:"none",outline:"none",background:"transparent",WebkitTextFillColor:DARK,flex:1}}/>
                   </div>
                   {t.oclock&&<div style={{fontFamily:"'DM Sans',sans-serif",fontSize:12,color:MUTED}}>{t.oclock}</div>}
                 </div>
@@ -3099,7 +3126,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
         <div style={{maxWidth:480,margin:"0 auto",padding:"0 0 80px"}}>
           <div style={{display:"flex",gap:0,background:"white",borderBottom:`2px solid ${LIGHT}`,padding:"0 14px"}}>
             {[["patients","user","Patienten"],["exercises","tip","Übungen"],["plans","star","Pläne"],["assign","assign","Zuweisen"],["education","info","Wissen"]].map(([tab,ic,lb])=>(
-              <button key={tab} className="btn" onClick={()=>{if(tab==="education")setEduTab("assign");setPracticeTab(tab);}} style={{flex:1,padding:"13px 6px",fontFamily:"'DM Sans',sans-serif",fontSize:11,fontWeight:700,color:practiceTab===tab?BRAND:MUTED,borderBottom:practiceTab===tab?`2px solid ${BRAND}`:"2px solid transparent",marginBottom:-2,display:"flex",alignItems:"center",justifyContent:"center",gap:4}}>
+              <button key={tab} className="btn practice-tab" onClick={()=>{if(tab==="education")setEduTab("assign");setPracticeTab(tab);}} style={{color:practiceTab===tab?BRAND:MUTED,borderBottom:practiceTab===tab?`2px solid ${BRAND}`:"2px solid transparent"}}>
                 <Icon name={ic} size={13} color={practiceTab===tab?BRAND:MUTED}/>{lb}
               </button>
             ))}
@@ -3767,7 +3794,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
               :<div style={{background:LIGHT,borderRadius:14,height:110,display:"flex",alignItems:"center",justifyContent:"center",marginBottom:16}}><Icon name="paw" size={48} color={ACCENT}/></div>}
             {isDirectVideo(selectedExercise.video_url)&&(
               <div style={{width:"100%",borderRadius:14,overflow:"hidden",marginBottom:16,background:"#102828"}}>
-                <video src={selectedExercise.video_url} controls playsInline preload="metadata" autoPlay muted loop style={{width:"100%",maxHeight:300,display:"block"}}/>
+                <video src={selectedExercise.video_url} controls playsInline preload="metadata" autoPlay muted loop style={{width:"100%",height:300,display:"block"}}/>
               </div>
             )}
             <div style={{display:"flex",gap:9,marginBottom:16}}>
@@ -3807,7 +3834,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
               const fullyDone=doneNow>=rc;
               return(
                 <div>
-                  <div style={{display:"flex",alignItems:"center",gap:8,marginBottom:12,justifyContent:"center"}}>
+                  <div style={{display:"flex",flexWrap:"wrap",alignItems:"center",gap:8,margin:"0 -18px 12px",justifyContent:"center"}}>
                     {Array.from({length:rc}).map((_,i)=>{
                       const checked=i<doneNow;
                       return(
@@ -3819,7 +3846,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                     })}
                   </div>
                   <button className="btn" onClick={()=>toggleRepeat(selectedExercise.id,rc,fullyDone?"reset":"add",{close:doneNow+1>=rc})} style={{width:"100%",padding:"14px",borderRadius:12,background:fullyDone?LIGHT:BRAND,color:fullyDone?MUTED:"#102828",fontFamily:"'DM Sans',sans-serif",fontWeight:700,fontSize:15}}>
-                    {lacks("logs")?t.markDone:fullyDone?t.markUndone:`${t.markDone} (${doneNow+1<rc?doneNow+1:rc}/${rc})`}
+                    {lacks("logs")?t.markDone:fullyDone?t.markUndone:t.markDone+(rc>1?` (${doneNow}/${rc})`:"")}
                   </button>
                 </div>
               );
@@ -3930,7 +3957,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                 {newAccountMode==="new"&&(<>
                   <div style={{marginBottom:10}}><SL text="Email"/><input value={newPatient.ownerEmail||""} onChange={e=>setNewPatient(p=>({...p,ownerEmail:e.target.value}))} placeholder="besitzer@email.de" type="email" style={inp}/></div>
                   <div><SL text="Passwort"/><input value={newPatient.ownerPassword||""} onChange={e=>setNewPatient(p=>({...p,ownerPassword:e.target.value}))} placeholder="Mind. 6 Zeichen" type="text" style={inp}/></div>
-                  <div style={{fontFamily:"'DM Sans',sans-serif",fontSize:11,color:MUTED,marginTop:8}}>💡 Tipp: Email als initiales Passwort verwenden</div>
+                  <div style={{fontFamily:"'DM Sans',sans-serif",fontSize:11,color:MUTED,marginTop:8}}>Tipp: Email als initiales Passwort verwenden</div>
                 </>)}
                 {newAccountMode==="existing"&&(<>
                   <SearchInput value={userSearch} onChange={setUserSearch} placeholder="User suchen..."/>
@@ -3941,8 +3968,8 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                 </>)}
                 {newAccountMode==="none"&&<div style={{fontFamily:"'DM Sans',sans-serif",fontSize:12,color:MUTED}}>Dieser Patient bekommt keinen App-Zugang.</div>}
               </div>
-              <Missing items={[!newPatient.name&&"Name des Hundes"]}/>
-              <button className="btn" onClick={addPatient} disabled={saving||!newPatient.name} style={{width:"100%",padding:"14px",borderRadius:12,background:newPatient.name?BRAND:BORDER,color:newPatient.name?"#102828":DISABLED,fontFamily:"'DM Sans',sans-serif",fontWeight:700,fontSize:15}}>
+              <Missing items={newPatientMissing}/>
+              <button className="btn" onClick={addPatient} disabled={saving||newPatientMissing.length>0} style={{width:"100%",padding:"14px",borderRadius:12,background:newPatientMissing.length?BORDER:BRAND,color:newPatientMissing.length?DISABLED:"#102828",fontFamily:"'DM Sans',sans-serif",fontWeight:700,fontSize:15}}>
                 {saving?t.saving:"Patient anlegen"}
               </button>
             </div>
@@ -4015,8 +4042,8 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
                 </>)}
                 {editAccountMode==="none"&&<div style={{fontFamily:"'DM Sans',sans-serif",fontSize:12,color:MUTED}}>Kein App-Zugang für diesen Patienten.</div>}
               </div>
-              <Missing items={[!editPatientData.name&&"Name"]}/>
-              <button className="btn" onClick={updatePatient} disabled={saving||!editPatientData.name} style={{width:"100%",padding:"14px",borderRadius:12,background:editPatientData.name?BRAND:BORDER,color:editPatientData.name?"#102828":DISABLED,fontFamily:"'DM Sans',sans-serif",fontWeight:700,fontSize:15}}>
+              <Missing items={editPatientMissing}/>
+              <button className="btn" onClick={updatePatient} disabled={saving||editPatientMissing.length>0} style={{width:"100%",padding:"14px",borderRadius:12,background:editPatientMissing.length?BORDER:BRAND,color:editPatientMissing.length?DISABLED:"#102828",fontFamily:"'DM Sans',sans-serif",fontWeight:700,fontSize:15}}>
                 {saving?t.saving:"Änderungen speichern"}
               </button>
             </div>
@@ -4169,7 +4196,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
               </div>
             )}
             {viewTemplateData.video_url&&(isDirectVideo(viewTemplateData.video_url)
-              ?<video src={viewTemplateData.video_url} controls playsInline preload="metadata" muted style={{width:"100%",borderRadius:12,background:"#102828",maxHeight:260,display:"block",marginBottom:14}}/>
+              ?<video src={viewTemplateData.video_url} controls playsInline preload="metadata" muted style={{width:"100%",borderRadius:12,background:"#102828",height:260,display:"block",marginBottom:14}}/>
               :<a href={viewTemplateData.video_url} target="_blank" style={{display:"flex",alignItems:"center",gap:8,marginBottom:14,fontFamily:"'DM Sans',sans-serif",fontSize:13,color:BRAND,textDecoration:"none"}}><Icon name="play" size={16} color={BRAND}/>Video ansehen</a>)}
             {viewTemplateData.description&&(
               <div style={{marginBottom:16}}>
@@ -4195,7 +4222,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
       {/* CONFIRM SHEETS */}
       {sheet==="confirmDeleteEx"&&sheetData&&(<div className="overlay"><div className="sheet" onClick={e=>e.stopPropagation()}><div style={{display:"flex",justifyContent:"center",marginBottom:12}}><Icon name="trash" size={40} color="#C0392B"/></div><div style={{fontFamily:"'Playfair Display',serif",fontSize:19,fontWeight:700,marginBottom:8,textAlign:"center",color:"#102828"}}>Übung entfernen?</div><div style={{fontFamily:"'DM Sans',sans-serif",fontSize:14,color:MUTED,marginBottom:22,textAlign:"center"}}><strong>{sheetData.title}</strong> wird dauerhaft entfernt.</div><div style={{display:"flex",gap:9}}><button className="btn" onClick={closeSheet} style={{flex:1,padding:"14px",borderRadius:12,background:LIGHT,color:MUTED,fontFamily:"'DM Sans',sans-serif",fontWeight:700}}>{t.cancel}</button><button className="btn" onClick={()=>deleteExercise(sheetData.id)} style={{flex:1,padding:"14px",borderRadius:12,background:"#C0392B",color:"white",fontFamily:"'DM Sans',sans-serif",fontWeight:700}}>{deleting?"...":t.remove}</button></div></div></div>)}
       {sheet==="confirmDeletePt"&&sheetData&&(<div className="overlay"><div className="sheet" onClick={e=>e.stopPropagation()}><div style={{display:"flex",justifyContent:"center",marginBottom:12}}><Icon name="trash" size={40} color="#C0392B"/></div><div style={{fontFamily:"'Playfair Display',serif",fontSize:19,fontWeight:700,marginBottom:8,textAlign:"center",color:"#102828"}}>Patient löschen?</div><div style={{fontFamily:"'DM Sans',sans-serif",fontSize:14,color:MUTED,marginBottom:22,textAlign:"center"}}><strong>{sheetData.name}</strong> und alle Übungen werden dauerhaft gelöscht.</div><div style={{display:"flex",gap:9}}><button className="btn" onClick={closeSheet} style={{flex:1,padding:"14px",borderRadius:12,background:LIGHT,color:MUTED,fontFamily:"'DM Sans',sans-serif",fontWeight:700}}>{t.cancel}</button><button className="btn" onClick={()=>deletePatient(sheetData.id)} style={{flex:1,padding:"14px",borderRadius:12,background:"#C0392B",color:"white",fontFamily:"'DM Sans',sans-serif",fontWeight:700}}>{deleting?"...":t.delete}</button></div></div></div>)}
-      {sheet==="confirmDeleteTmpl"&&sheetData&&(<div className="overlay"><div className="sheet" onClick={e=>e.stopPropagation()}><div style={{display:"flex",justifyContent:"center",marginBottom:12}}><Icon name="trash" size={40} color="#C0392B"/></div><div style={{fontFamily:"'Playfair Display',serif",fontSize:19,fontWeight:700,marginBottom:8,textAlign:"center",color:"#102828"}}>Übungsvorlage löschen?</div><div style={{fontFamily:"'DM Sans',sans-serif",fontSize:14,color:MUTED,marginBottom:22,textAlign:"center"}}><strong>{sheetData.title}</strong> wird aus der Bibliothek gelöscht. Bereits zugewiesene Übungen bleiben erhalten.{(()=>{const n=new Set(planTemplateExercises.filter(pe=>pe.exercise_template_id===sheetData.id).map(pe=>pe.plan_template_id)).size;return n>0?` Sie wird außerdem aus ${n} Behandlungsplan${n!==1?"plänen":""} entfernt.`:"";})()}</div><div style={{display:"flex",gap:9}}><button className="btn" onClick={closeSheet} style={{flex:1,padding:"14px",borderRadius:12,background:LIGHT,color:MUTED,fontFamily:"'DM Sans',sans-serif",fontWeight:700}}>{t.cancel}</button><button className="btn" onClick={()=>deleteTemplate(sheetData.id)} style={{flex:1,padding:"14px",borderRadius:12,background:"#C0392B",color:"white",fontFamily:"'DM Sans',sans-serif",fontWeight:700}}>{deleting?"...":t.delete}</button></div></div></div>)}
+      {sheet==="confirmDeleteTmpl"&&sheetData&&(<div className="overlay"><div className="sheet" onClick={e=>e.stopPropagation()}><div style={{display:"flex",justifyContent:"center",marginBottom:12}}><Icon name="trash" size={40} color="#C0392B"/></div><div style={{fontFamily:"'Playfair Display',serif",fontSize:19,fontWeight:700,marginBottom:8,textAlign:"center",color:"#102828"}}>Übungsvorlage löschen?</div><div style={{fontFamily:"'DM Sans',sans-serif",fontSize:14,color:MUTED,marginBottom:22,textAlign:"center"}}><strong>{sheetData.title}</strong> wird aus der Bibliothek gelöscht. Bereits zugewiesene Übungen bleiben erhalten.{(()=>{const n=new Set(planTemplateExercises.filter(pe=>pe.exercise_template_id===sheetData.id).map(pe=>pe.plan_template_id)).size;return n>0?` Sie wird außerdem aus ${n} ${n===1?"Behandlungsplan":"Behandlungsplänen"} entfernt.`:"";})()}</div><div style={{display:"flex",gap:9}}><button className="btn" onClick={closeSheet} style={{flex:1,padding:"14px",borderRadius:12,background:LIGHT,color:MUTED,fontFamily:"'DM Sans',sans-serif",fontWeight:700}}>{t.cancel}</button><button className="btn" onClick={()=>deleteTemplate(sheetData.id)} style={{flex:1,padding:"14px",borderRadius:12,background:"#C0392B",color:"white",fontFamily:"'DM Sans',sans-serif",fontWeight:700}}>{deleting?"...":t.delete}</button></div></div></div>)}
       {sheet==="confirmDeletePlan"&&sheetData&&(<div className="overlay"><div className="sheet" onClick={e=>e.stopPropagation()}><div style={{display:"flex",justifyContent:"center",marginBottom:12}}><Icon name="trash" size={40} color="#C0392B"/></div><div style={{fontFamily:"'Playfair Display',serif",fontSize:19,fontWeight:700,marginBottom:8,textAlign:"center",color:"#102828"}}>Plan löschen?</div><div style={{fontFamily:"'DM Sans',sans-serif",fontSize:14,color:MUTED,marginBottom:22,textAlign:"center"}}><strong>{sheetData.title}</strong> wird dauerhaft gelöscht. Bereits zugewiesene Patienten-Übungen bleiben erhalten.</div><div style={{display:"flex",gap:9}}><button className="btn" onClick={closeSheet} style={{flex:1,padding:"14px",borderRadius:12,background:LIGHT,color:MUTED,fontFamily:"'DM Sans',sans-serif",fontWeight:700}}>{t.cancel}</button><button className="btn" onClick={()=>deletePlanTemplate(sheetData.id)} style={{flex:1,padding:"14px",borderRadius:12,background:"#C0392B",color:"white",fontFamily:"'DM Sans',sans-serif",fontWeight:700}}>{deleting?"...":t.delete}</button></div></div></div>)}
 
       {/* SHEET: ADD PLAN */}
@@ -4398,7 +4425,7 @@ ${tmpl.video_url?`<div class="video-row"><img style="width:44px;height:44px;flex
       {/* SHEET: MERKBLATT-DETAIL (Owner, seit 069) */}
       {/* SHEET: NEUIGKEITEN (Besitzer, seit 096) */}
       {newsOpen&&(
-        <div className="overlay" onClick={closeNews}>
+        <div className="overlay">
           <div className="sheet" onClick={e=>e.stopPropagation()}>
             <SheetHeader title={t.newsTitle} onClose={closeNews}/>
             {isAdmin&&<div style={{fontFamily:"'DM Sans',sans-serif",fontSize:12,color:MUTED,marginBottom:12}}>So sehen die Besitzer die Beiträge. Mit dem Stift korrigierst du einen Beitrag, ohne dass eine neue Push-Nachricht verschickt wird.</div>}
