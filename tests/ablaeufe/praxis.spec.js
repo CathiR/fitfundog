@@ -1,14 +1,7 @@
 // Tägliche Arbeit in der Praxis: Patienten anlegen und löschen, Übungen und Pläne zuweisen, Vorlagen ändern
 import { PRAXEN, PRAXISNAMEN } from '../hilfe/daten.js';
 import { Nachbau } from '../hilfe/supabase.js';
-import { test, pruefe, bekannterFehler } from '../hilfe/app.js';
-
-// Der bekannte Fehler nach jedem neuen Login: Die App trägt das Konto ein zweites Mal ein, die Datenbank lehnt das ab
-const DOPPELTER_EINTRAG = /409: 23505 .*user_invitations_pkey/;
-async function pruefeNeuesLogin(app) {
-  app.erwarte(DOPPELTER_EINTRAG);
-  await bekannterFehler('Nach jedem neuen Login steht „409 … user_invitations_pkey“ im Fehlerprotokoll (harmlos)', () => !app.meldungen().some((m) => DOPPELTER_EINTRAG.test(m)));
-}
+import { test, pruefe } from '../hilfe/app.js';
 
 for (const praxis of PRAXISNAMEN) {
   test(`Neuer Patient mit Login, ${PRAXEN[praxis].name}`, async ({ oeffne }) => {
@@ -30,7 +23,7 @@ for (const praxis of PRAXISNAMEN) {
     const tier = nachbau.tier('Testhund');
     await pruefe('Es gibt genau ein neues Tier', nachbau.db.patients.length, vorher + 1);
     await pruefe('Es gehört zu dieser Praxis und zum neuen Login, der Mobilitäts-Check ist an', [tier.practice_id, tier.user_id, tier.survey_type], [PRAXEN[praxis].id, konto.id, 'mobility']);
-    await pruefeNeuesLogin(app);
+    await pruefe('Das Konto ist der Praxis genau einmal zugeordnet', nachbau.db.user_invitations.filter((e) => e.user_id === konto.id).map((e) => e.practice_id), [PRAXEN[praxis].id]);
 
     const handy = await oeffne({ nachbau, praxis });
     await handy.anmelden('neu@example.org', 'Startpasswort1');
@@ -48,26 +41,46 @@ test('Login für ein vorhandenes Tier nachtragen', async ({ oeffne }) => {
   await knoepfe.nth(await knoepfe.count() - 2).click();
   await app.zeigt('Das Tier lässt sich bearbeiten', /Patient bearbeiten/);
   await app.tippe('Neu anlegen');
+  const speichern = app.fenster.getByRole('button', { name: /speichern/i }).last();
+  await pruefe('Ohne Email und Passwort ist Speichern gesperrt', () => speichern.isDisabled());
+  await app.zeigt('Die App nennt beides', /Es fehlt noch: Email, Passwort \(mind\. 6 Zeichen\)/);
   await app.fenster.getByPlaceholder('besitzer@email.de').fill('neu17@example.org');
   await app.fenster.getByPlaceholder('Mind. 6 Zeichen').fill('Startpasswort1');
-  await app.fenster.getByRole('button', { name: /speichern/i }).last().click();
+  await speichern.click();
   await pruefe('Das neue Konto gehört zum Tier', () => nachbau.konten.find((k) => k.id === nachbau.tier('Bello17').user_id)?.email, 'neu17@example.org');
   await app.ruhe();
-  await pruefeNeuesLogin(app);
 });
 
-test('Email ohne Passwort beim Anlegen', async ({ oeffne }) => {
+test('Neuer Patient: Angaben zum Login fehlen', async ({ oeffne }) => {
   const app = await oeffne({ als: 'admin' });
+  const { nachbau } = app;
+  const vorher = nachbau.db.patients.length;
+  const feld = (platzhalter) => app.fenster.getByPlaceholder(platzhalter, { exact: true });
+  // Ist Speichern gesperrt, und was fehlt laut App noch?
+  const stand = async () => [await app.knopf('Patient anlegen').last().isDisabled(), (await app.text()).match(/Es fehlt noch: ([^|]*)/)?.[1].trim() ?? ''];
   await app.tippe('Patienten');
   await app.tippe('Neuer Patient');
-  await app.fenster.getByPlaceholder('Bello', { exact: true }).fill('Ohnepasswort');
-  await app.fenster.getByPlaceholder('besitzer@email.de').fill('neu@example.org');
+  await app.zeigt('Der Tipp zum Passwort steht ohne Symbol da', /\| Tipp: Email als initiales Passwort verwenden/);
+  await pruefe('Ohne Namen', stand, [true, 'Name des Hundes']);
+  await feld('Bello').fill('Testhund');
+  await pruefe('Ganz ohne Login geht es', stand, [false, '']);
+  await feld('besitzer@email.de').fill('neu@example.org');
+  await pruefe('Nur mit Email fehlt das Passwort', stand, [true, 'Passwort (mind. 6 Zeichen)']);
+  await feld('Mind. 6 Zeichen').fill('12345');
+  await pruefe('Fünf Zeichen sind zu kurz', stand, [true, 'Passwort (mind. 6 Zeichen)']);
+  await feld('Mind. 6 Zeichen').fill('Startpasswort1');
+  await feld('besitzer@email.de').fill('');
+  await pruefe('Nur mit Passwort fehlt die Email', stand, [true, 'Email']);
+  await app.tippe('Bestehend');
+  await pruefe('Ein bestehendes Login muss ausgewählt sein', stand, [true, 'Bestehendes Login']);
+  await app.tippe('Kein Login');
+  await pruefe('„Kein Login“ geht immer', stand, [false, '']);
+  await app.tippe('Neu');
+  await feld('besitzer@email.de').fill('neu@example.org');
+  await pruefe('Mit Email und Passwort ist alles da', stand, [false, '']);
   await app.tippe('Patient anlegen');
-  await app.ruhe(600);
-  await bekannterFehler('Neuer Patient mit Email, aber ohne Passwort: Er wird ohne Login angelegt, und es gibt keinen Hinweis', async () => {
-    const tier = app.nachbau.tier('Ohnepasswort');
-    return !tier || !!tier.user_id || /Passwort (fehlt|eingeben)|ohne Login angelegt/.test(await app.text());
-  });
+  await pruefe('Das Tier hat sein Login', () => nachbau.konten.find((k) => k.id === nachbau.tier('Testhund')?.user_id)?.email, 'neu@example.org');
+  await pruefe('Angelegt ist genau ein Tier', nachbau.db.patients.length, vorher + 1);
 });
 
 test('Einzelne Übung zuweisen, auch ohne Netz', async ({ oeffne }) => {
@@ -164,4 +177,95 @@ test('Video aus einer Übungsvorlage entfernen', async ({ oeffne }) => {
   await pruefe('Nach dem Speichern ist die Vorlage ohne Video', () => vorlage.video_url || null, null);
   await app.ruhe();
   await pruefe('Die Datei bleibt liegen, andere Übungen nutzen sie noch', dateien(), []);
+});
+
+// Öffnet eine Übungsvorlage zum Bearbeiten
+async function bearbeiteVorlage(app, titel) {
+  await app.tippe('Übungen');
+  await app.seite.getByPlaceholder(/suche/i).first().fill(titel);
+  await app.seite.locator('.card', { hasText: titel }).locator('.iBtn:not([title])').first().click();
+  await app.zeigt('Die Vorlage ist zum Bearbeiten offen', /Übung bearbeiten/);
+  await pruefe('Das erste Feld ist der Titel', () => app.fenster.locator('input').first().inputValue(), titel);
+}
+const speichereVorlage = (app) => app.fenster.getByRole('button', { name: /speichern/i }).last().click();
+const NICHT_UEBERALL = /gespeichert, aber noch nicht überall übernommen/;
+
+test('Übungsvorlage nur teilweise gespeichert', async ({ oeffne }) => {
+  const app = await oeffne({ als: 'admin' });
+  const { nachbau } = app;
+  const vorlage = nachbau.db.exercise_templates.find((v) => v.practice_id === PRAXEN.fitfundog.id && !v.is_starter && !v.title.startsWith('000') && nachbau.db.exercises.some((u) => u.template_id === v.id));
+  const alt = vorlage.title;
+  const zugewiesen = nachbau.db.exercises.filter((u) => u.template_id === vorlage.id);
+  const titel = () => [...new Set(zugewiesen.map((u) => u.title))];
+  await bearbeiteVorlage(app, alt);
+  await app.fenster.locator('input').first().fill('Neuer Titel');
+  const behebe = nachbau.stoere('PATCH', 'exercises');
+  await speichereVorlage(app);
+  await app.zeigt('Die App sagt, dass noch etwas fehlt', NICHT_UEBERALL);
+  await app.zeigtNicht('Es heißt nicht, alles wäre erledigt', /Übung gespeichert/);
+  await pruefe('Das Fenster bleibt offen', await app.fenster.count(), 1);
+  await pruefe('Die zugewiesenen Übungen haben noch den alten Titel', titel(), [alt]);
+  behebe();
+  await speichereVorlage(app);
+  await pruefe('Noch einmal speichern holt es nach', titel, ['Neuer Titel']);
+  await pruefe('Dann schließt sich das Fenster', () => app.fenster.count(), 0);
+});
+
+test('Übung aus dem Grundstock nur teilweise in die andere Praxis übernommen', async ({ oeffne }) => {
+  const nachbau = new Nachbau();
+  const aus = (praxis) => nachbau.db.exercise_templates.find((v) => v.practice_id === PRAXEN[praxis].id && v.is_starter && !v.title.startsWith('000'));
+  const [eigene, andere] = [aus('fitfundog'), aus('animalbalance')];
+  const alt = andere.title = eigene.title;
+  const app = await oeffne({ nachbau, als: 'admin' });
+  await bearbeiteVorlage(app, alt);
+  await app.fenster.locator('input').first().fill('Neuer Titel');
+  await app.fenster.getByText('Auch Startübungen anderer Praxen aktualisieren').click();
+  const behebe = nachbau.stoere('PATCH', new RegExp(`exercises\\?template_id=eq\\.${andere.id}`));
+  await speichereVorlage(app);
+  await app.zeigt('Die App sagt, dass noch etwas fehlt', NICHT_UEBERALL);
+  await pruefe('Die Vorlage der anderen Praxis ist noch die alte, sonst fände der zweite Versuch sie nicht', andere.title, alt);
+  behebe();
+  await speichereVorlage(app);
+  await pruefe('Noch einmal speichern holt es nach', () => andere.title, 'Neuer Titel');
+  await pruefe('Dann schließt sich das Fenster', () => app.fenster.count(), 0);
+});
+
+test('Vorlage löschen: Hinweis auf Behandlungspläne', async ({ oeffne }) => {
+  const app = await oeffne({ als: 'admin' });
+  await app.tippe('Übungen');
+  for (const [titel, hinweis] of [['Übung F02', /aus 1 Behandlungsplan entfernt/], ['Übung F04', /aus 2 Behandlungsplänen entfernt/]]) {
+    await app.seite.getByPlaceholder(/suche/i).first().fill(titel);
+    await app.seite.locator('.card', { hasText: titel }).locator('.iBtn').last().click();
+    await app.zeigt(`${titel}: Der Hinweis nennt die Zahl der Pläne`, hinweis);
+    await app.tippe('Abbrechen');
+  }
+});
+
+test('Verlauf: Eine verspätete Antwort landet nicht beim falschen Tier', async ({ oeffne }) => {
+  const nachbau = new Nachbau();
+  for (const name of ['Bello03', 'Bello05']) nachbau.fuegeEin('exercise_feedback', { exercise_id: nachbau.uebungenVon(name)[0].id, patient_id: nachbau.tier(name).id, pain_level: 2, comment: `Meldung von ${name}` });
+  const app = await oeffne({ nachbau, als: 'admin' });
+  const oeffneVerlauf = (name) => app.seite.locator('.card', { hasText: name }).locator('button[title="Verlauf anzeigen"]').click();
+  await app.tippe('Patienten');
+  nachbau.verzoegerung = 800;
+  await oeffneVerlauf('Bello03');
+  await app.fenster.getByRole('button').first().click();
+  nachbau.verzoegerung = 0;
+  await oeffneVerlauf('Bello05');
+  await app.zeigt('Der Verlauf von Bello05 ist da', /Meldung von Bello05/);
+  await app.ruhe(1000);
+  await app.zeigt('Er bleibt stehen', /Meldung von Bello05/);
+  await app.zeigtNicht('Von Bello03 ist nichts zu sehen', /Meldung von Bello03/);
+});
+
+test('Platz für Videos in der Praxis', async ({ oeffne }) => {
+  const app = await oeffne({ als: 'admin' });
+  const hoehe = () => app.fenster.locator('video').evaluate((v) => v.getBoundingClientRect().height);
+  await app.tippe('Übungen');
+  await app.seite.getByPlaceholder(/suche/i).first().fill('Übung F11');
+  await app.seite.getByText('Übung F11', { exact: true }).click();
+  await pruefe('Ansicht der Vorlage', hoehe, 260);
+  await app.fenster.getByRole('button').first().click();
+  await app.seite.locator('.card', { hasText: 'Übung F11' }).locator('.iBtn:not([title])').first().click();
+  await pruefe('Vorlage bearbeiten', hoehe, 200);
 });

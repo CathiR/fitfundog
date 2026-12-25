@@ -6,6 +6,13 @@ import { Nachbau, TESTFEHLER } from './supabase.js';
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1';
 export const VORSEITE = '/favicon.svg';
+// Der Browser im Test kennt keine Push-Nachrichten, deshalb eine nachgebaute Anmeldung für dieses Gerät: oeffne({ vorher: mitPush })
+export function mitPush() {
+  const anmeldung = { endpoint: 'https://push.example/1', getKey: () => new ArrayBuffer(8), unsubscribe: async () => true };
+  const dienst = { pushManager: { getSubscription: async () => anmeldung, subscribe: async () => anmeldung }, active: {}, addEventListener() {} };
+  Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { ready: Promise.resolve(dienst), register: async () => dienst, addEventListener() {}, getRegistration: async () => dienst } });
+  window.PushManager = function () {};
+}
 const warte = (ms) => new Promise((fertig) => setTimeout(fertig, ms));
 const weich = expect.configure({ soft: true });
 
@@ -67,6 +74,14 @@ export class App {
       const fenster = [...document.querySelectorAll('.sheet')].filter((el) => el.scrollWidth > el.clientWidth + 1);
       return [...new Set([...einzelne.map(name), ...fenster.map((el) => `Inhalt von „${name(el)}“`)])];
     }, this.seite.viewportSize().width);
+  }
+  // Eingabefelder mit Schrift unter 16 Punkten: Beim Antippen vergrößert das iPhone dann die ganze Seite. Die kompakten Datumsfelder haben bewusst 14.
+  zuKleineFelder() {
+    return this.seite.evaluate(() => [...document.querySelectorAll('input, textarea, select')]
+      .filter((el) => el.getClientRects().length && !['checkbox', 'radio', 'color', 'file'].includes(el.type))
+      .map((el) => [el, parseFloat(getComputedStyle(el).fontSize)])
+      .filter(([el, groesse]) => groesse < 16 && !(el.type === 'date' && groesse === 14))
+      .map(([el, groesse]) => `${el.placeholder || el.getAttribute('aria-label') || el.type}: ${groesse} Punkte`));
   }
 
   // ── Bedienen ──
